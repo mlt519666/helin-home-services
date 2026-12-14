@@ -1,0 +1,110 @@
+<view class="top">
+ <view class="brand">禾邻家政</view>
+ <picker wx:if="{{demo}}" range="{{roles}}" range-key="name" bindchange="role">{{me.name || '演示切换'}} ▾</picker>
+ <text wx:if="{{me}}" bindtap="logout">退出</text>
+</view>
+<view wx:if="{{!me}}" class="card">
+ <input password placeholder="登录密钥 / 首次微信员工邀请密钥" data-k="secret" bindinput="input"/>
+ <button bindtap="keyLogin">密钥登录</button>
+ <button wx:if="{{wxEnabled}}" bindtap="wxLogin">微信登录</button>
+</view>
+<block wx:else>
+ <view class="nav"><view wx:for="{{tabs}}" wx:key="*this" data-v="{{item}}" bindtap="tab" class="{{item===tab?'on':''}}">{{item}}</view></view>
+ <block wx:if="{{tab==='找服务'}}">
+ <view class="hero"><text>禾邻到家 · AI 选人</text><view class="title">今天，家里需要什么？</view>
+ <input value="{{text}}" maxlength="180" data-k="text" bindinput="input" placeholder="说说你的需求"/>
+ <button bindtap="parse">智能解析</button><text>{{analysis}}</text></view>
+ <view class="card">
+ <view class="grid">
+ <picker range="{{services}}" data-source="services" data-k="service" bindchange="choose">服务　{{f.service||'请选择'}} ›</picker>
+ <picker range="{{cities}}" data-source="cities" data-k="city" bindchange="choose">城市　{{f.city}} ›</picker>
+ <picker range="{{modes}}" data-source="modes" data-k="mode" bindchange="choose">用工　{{f.mode||'请选择'}} ›</picker>
+ <picker mode="date" start="{{today}}" value="{{f.day}}" data-k="day" bindchange="choose">{{f.day||'请选择日期'}} ›</picker>
+ <picker range="{{periods}}" data-source="periods" data-k="period" bindchange="choose">时段　{{f.period||'请选择'}} ›</picker>
+ <label>区域<input value="{{f.area}}" data-k="area" bindblur="choose"/></label>
+ <label>最低经验（年）<input type="number" value="{{f.years}}" data-k="years" bindblur="choose"/></label>
+ <label>单次预算（0 不限）<input type="number" value="{{f.budget}}" data-k="budget" bindblur="choose"/></label>
+ <view>有宠物 <switch checked="{{f.pet===1}}" data-k="pet" bindchange="choose"/></view>
+ <block wx:if="{{f.mode==='长期'}}">
+ <view>{{f.step===1?'每天':'每周'}} <switch checked="{{f.step===1}}" data-k="step" bindchange="choose"/></view>
+ <label>次数<input type="number" value="{{f.count}}" data-k="count" bindblur="choose"/></label>
+ </block>
+ </view><button class="warn" bindtap="urgent">紧急呼叫 · 最近时段</button>
+ <text>{{hint}}</text></view>
+ <view class="card" wx:for="{{people}}" wx:key="id">
+ <view class="name">{{item.name}}　★ {{item.rating}}　匹配 {{item.score}}</view>
+ <text>{{item.reason}}</text><view>{{item.skills}} · {{item.team}}</view>
+ <button data-i="{{index}}" bindtap="select">选择 · ¥{{item.fee/100}} / 次</button>
+ <block wx:if="{{chosen.id===item.id}}">
+ <view>资质有效至 {{item.expires}} · {{item.kind}}</view>
+ <input placeholder="联系人及联系方式" data-k="contact" value="{{contact}}" bindinput="input"/>
+ <input placeholder="具体上门地址" data-k="address" value="{{address}}" bindinput="input"/>
+ <button class="soft" bindtap="locate">地图选点</button>
+ <input placeholder="备注" value="{{note}}" data-k="note" bindinput="input"/>
+ <button bindtap="book" loading="{{busy}}">确认预约 ¥{{chosen.fee*f.count/100}}</button>
+ </block></view>
+ </block>
+ <block wx:if="{{tab==='订单'||tab==='收入'}}">
+ <view class="hero" wx:if="{{tab==='收入'}}"><text>待结算净额 · 冻结 ¥{{frozen/100}}</text><view class="title">¥{{income/100}}</view></view>
+ <button wx:if="{{me.kind==='worker'}}" data-op="switch" data-on="{{staff[0].online?0:1}}" bindtap="manage">{{staff[0].online?'暂停接单':'开启接单'}}</button>
+ <block wx:if="{{!active}}">
+ <input bindinput="input" value="{{query}}" data-k="query" placeholder="查询订单号、姓名、日期或状态"/>
+ <view class="card" wx:for="{{shown}}" wx:key="id" bindtap="open" data-id="{{item.id}}">
+ <view class="name">#{{item.id}} {{item.service}} · {{item.state}}</view>
+ <text>{{item.slot}} · {{item.name}} · {{item.team}}</text>
+ <view wx:if="{{tab==='收入'}}">记账 ¥{{item.cents/100}}　冻结 ¥{{item.frozen/100}}</view>
+ <view wx:else>¥{{item.fee/100}}　{{item.unread}} 条未读　查看详情 ›</view>
+ </view>
+ <view wx:if="{{!shown.length}}" class="card">暂无记录</view>
+ </block>
+ <view wx:else class="card">
+ <text bindtap="open">‹ 返回列表</text>
+ <view class="name">#{{active.id}} {{active.service}} · {{active.state}}</view>
+ <view>{{active.slot}} · ¥{{active.fee/100}} · {{active.name}}</view>
+ <view>{{active.city}}{{active.area}}{{active.address||''}} {{active.contact||''}}</view>
+ <text>{{active.note}}</text>
+ <view wx:if="{{active.time && active.state==='待接单'}}">接单截止 {{active.time}}</view>
+ <button wx:if="{{active.address && me.kind==='worker'}}" bindtap="nav">导航 / 复制地址</button>
+ <view wx:for="{{active.ledger}}" wx:key="id">{{item.kind}} ¥{{item.cents/100}}</view>
+ <block wx:if="{{active.retry && me.kind==='user'}}">
+ <button wx:if="{{active.attempt !== 3}}" bindtap="retry">重新选人</button>
+ <button wx:if="{{!active.support.oid}}" data-op="support" bindtap="action">转人工协调</button>
+ </block>
+ <view class="name">服务与售后材料</view>
+ <view wx:for="{{active.media}}" wx:key="id">
+ <text bindtap="preview" data-i="{{index}}">查看附件 {{index+1}} · v{{item.rev}}　</text>
+ <text wx:if="{{item.own && active.uploadable}}" data-op="deleteFile" data-id="{{item.id}}" bindtap="action">删除</text>
+ </view>
+ <button wx:if="{{active.uploadable}}" class="soft" bindtap="upload" loading="{{busy}}">上传照片或视频</button>
+ <view class="name">消息与进度</view>
+ <view class="msg" wx:for="{{active.msgs}}" wx:key="id"><text>{{item.sender}}</text><view>{{item.body}}</view></view>
+ <textarea value="{{body}}" bindinput="input" data-k="body" maxlength="300" placeholder="输入消息或本次操作说明"/>
+ <button class="soft" data-op="chat" bindtap="action">发送消息</button>
+ <button wx:for="{{active.ops}}" wx:key="*this" data-op="{{item}}" bindtap="action" disabled="{{busy}}">{{item}}</button>
+ </view></block>
+ <block wx:if="{{tab==='团队'||tab==='我的排班'}}">
+ <view wx:if="{{tab==='团队'}}" class="card"><view class="name">邀请新员工</view>
+ <input data-k="name" bindinput="input" placeholder="姓名"/>
+ <picker range="{{teams}}" data-k="kind" data-source="teams" bindchange="pick">{{kind}} ›</picker>
+ <picker range="{{cities}}" data-k="city" data-source="cities" bindchange="pick">{{city||cities[0]}} ›</picker>
+ <input data-k="skills" bindinput="input" placeholder="技能，多个用英文逗号隔开"/>
+ <input data-k="years" type="number" bindinput="input" placeholder="经验年数"/>
+ <button bindtap="manage" data-op="invite">生成邀请</button></view>
+ <view class="card" wx:for="{{staff}}" wx:key="id">
+ <view class="name">{{item.name}} · {{item.kind}} · {{item.online?'接单中':'已暂停'}}</view>
+ <text>{{item.skills}} · {{item.review}}</text>
+ <button wx:if="{{tab==='团队'}}" data-id="{{item.id}}" data-op="active" data-on="{{item.active?0:1}}" bindtap="manage">{{item.active?'停用':'启用'}}</button>
+ <block wx:else>
+ <input placeholder="资质名称与编号" data-k="cert" bindinput="input"/>
+ <picker mode="date" start="{{today}}" data-k="expires" bindchange="input">有效期 {{expires||'请选择'}} ›</picker>
+ <button bindtap="manage" data-op="cert">提交资质审核</button>
+ <button wx:if="{{item.kind==='长期'}}" data-op="consent" data-on="{{item.consent?0:1}}" bindtap="manage">{{item.consent?'关闭互通':'同意接应急单'}}</button>
+ <button data-op="pet" data-on="{{item.pet?0:1}}" bindtap="manage">{{item.pet?'拒接宠物家庭':'接受宠物家庭'}}</button>
+ </block>
+ <view>休息：{{item.off||'未设置'}}</view>
+ <picker mode="date" start="{{today}}" data-k="restDay" bindchange="input">{{restDay||tomorrow}} ›</picker>
+ <picker range="{{periods}}" data-k="restPeriod" data-source="periods" bindchange="pick">{{restPeriod||'上午'}} ›</picker>
+ <view class="grid"><button class="soft" data-id="{{item.id}}" bindtap="manage" data-op="rest" data-on="1">休息</button><button class="soft" bindtap="manage" data-id="{{item.id}}" data-op="rest" data-on="0">恢复</button></view></view>
+ </block>
+ <button class="soft" bindtap="refresh">刷新数据</button>
+</block>

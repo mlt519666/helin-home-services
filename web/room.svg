@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 250">
+<defs>
+<linearGradient id="glass" x2="0" y2="1"><stop stop-color="#b8dfd7"/><stop offset="1" stop-color="#fdfbe7"/></linearGradient>
+<linearGradient id="fabric" x2="0" y2="1"><stop stop-color="#71b7a5"/><stop offset="1" stop-color="#309183"/></linearGradient>
+<path id="leaf" d="M0 0Q-37 -24 -18 -61Q10 -45 0 0"/>
+</defs>
+<rect x="198" y="7" width="193" height="178" rx="90" fill="url(#glass)" stroke="#fffef4" stroke-width="8"/>
+<circle cx="330" cy="55" r="21" fill="#ffe1a0"/>
+<path d="M198 139Q223 65 290 132Q355 77 390 105V179H198" fill="#a1cfc1"/>
+<path d="M295 8V162M198 93H390" stroke="#fffef4" stroke-width="6"/>
+<path d="M169 0H216Q217 88 190 133L197 192H146Z" fill="#f9f4dd"/>
+<path d="M390 0H419L441 190H400L410 127Q386 71 390 0" fill="#fffcf2"/>
+<ellipse cx="262" cy="227" rx="205" ry="17" fill="#bccfbb" opacity=".65"/>
+<ellipse cx="227" cy="225" rx="149" ry="15" fill="#fef5d9"/>
+<path d="M105 208L101 225M324 208L328 225M55 208H100M77 208V94" stroke="#8b674e" stroke-width="6"/>
+<path d="M48 112L63 67H90L108 112Z" fill="#ffbd60"/>
+<rect x="99" y="116" width="234" height="91" rx="26" fill="url(#fabric)"/>
+<path d="M216 116V186" stroke="#438f81" stroke-width="2"/>
+<rect x="98" y="174" width="234" height="28" rx="14" fill="#9ed0b8"/>
+<rect x="89" y="193" width="255" height="22" rx="9" fill="#26796d"/>
+<g fill="url(#fabric)"><rect x="83" y="151" width="37" height="62" rx="15"/><rect x="311" y="151" width="37" height="62" rx="15"/></g>
+<rect x="130" y="129" width="51" height="48" rx="10" fill="#ffce76" transform="rotate(-14 155 153)"/>
+<rect x="247" y="131" width="52" height="46" rx="9" fill="#fff5d8" transform="rotate(14 272 154)"/>
+<path d="M195 207L187 239M263 207L271 239" stroke="#a57149" stroke-width="7"/>
+<ellipse cx="229" cy="207" rx="70" ry="10" fill="#b78251"/>
+<ellipse cx="229" cy="202" rx="70" ry="10" fill="#f2c28a"/>
+<path d="M207 202Q193 187 205 175H218Q229 189 216 202Z" fill="#fff"/>
+<path d="M211 181L200 157M211 181L221 153" stroke="#447e62" stroke-width="2"/>
+<g fill="#f69956"><circle cx="200" cy="157" r="6"/><circle cx="221" cy="153" r="7"/></g>
+<g transform="translate(398 182)"><use href="#leaf" transform="rotate(-35) scale(1.1)" fill="#76ab63"/><use href="#leaf" transform="rotate(22) scale(1.6)" fill="#488d71"/><use href="#leaf" transform="rotate(54) scale(1.25)" fill="#237b66"/><use href="#leaf" transform="rotate(0) scale(1.2)" fill="#94be71"/><use href="#leaf" transform="rotate(85)" fill="#68a364"/></g>
+<path d="M371 173H426L419 218Q398 224 378 218Z" fill="#da9060"/><rect x="368" y="170" width="61" height="10" rx="4" fill="#f0b180"/>
+<path id="shine" d="M120 58Q120 76 106 76Q120 76 120 94Q120 76 134 76Q120 76 120 58" fill="white"/><use href="#shine" x="240" y="21"/>
+</svg>

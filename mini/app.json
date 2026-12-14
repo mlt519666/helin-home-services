@@ -1,0 +1,10 @@
+{
+  "pages": ["pages/home/index"],
+  "window": {
+    "navigationBarTitleText": "禾邻家政",
+    "navigationBarBackgroundColor": "#e2f3ea",
+    "enablePullDownRefresh": true
+  },
+  "permission": { "scope.userLocation": { "desc": "选择上门服务位置供接单后导航" } },
+  "requiredPrivateInfos": ["chooseLocation"]
+}

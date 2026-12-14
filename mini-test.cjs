@@ -1,0 +1,84 @@
+// Run the actual Page controller with wx.request mapped to the isolated HTTP server.
+const assert = require('node:assert/strict'),
+  fs = require('node:fs')
+let page,
+  errors = []
+global.getApp = () => ({ globalData: { api: 'http://127.0.0.1:8777/api/' } })
+global.Page = (p) => {
+  page = p
+}
+global.wx = {
+  showModal: (o) => (o.success ? o.success({ confirm: true }) : errors.push(o.content)),
+  showToast: () => {},
+  request: async (o) => {
+    try {
+      const r = await fetch(o.url, {
+        method: o.method,
+        headers: o.header,
+        body: JSON.stringify(o.data),
+      })
+      const data = o.responseType === 'arraybuffer' ? await r.arrayBuffer() : await r.json()
+      o.success({ statusCode: r.status, data })
+    } catch (e) {
+      errors.push(e)
+      o.fail(e)
+    }
+  },
+}
+require('./mini/pages/home/index.js')
+page.setData = function (d) {
+  for (let [k, v] of Object.entries(d)) {
+    const parts = k.split('.'),
+      key = parts.pop()
+    let container = parts.reduce((a, b) => a[b], page.data)
+    container[key] = v
+  }
+}
+const event = (dataset) => ({ currentTarget: { dataset } })
+const delay = () => new Promise((r) => setTimeout(r, 60))
+async function wait(test) {
+  for (let i = 0; i < 60; i++) {
+    if (test()) return
+    await delay()
+  }
+  throw Error('timeout ' + errors.join())
+}
+;(async () => {
+  const wxml = fs.readFileSync('mini/pages/home/index.wxml', 'utf8')
+  for (const m of wxml.matchAll(/bind\w+="(\w+)"/g))
+    assert.equal(typeof page[m[1]], 'function', m[1])
+  await page.onLoad()
+  assert.equal(page.data.me.kind, 'user')
+  page.setData({ text: '明天晚上临时收纳，三年经验', address: '样例地址', contact: '顾客' })
+  await page.parse()
+  assert.equal(page.data.f.service, '整理收纳')
+  assert.equal(page.data.people[0].id, 2)
+  page.select(event({ i: 0 }))
+  await page.book()
+  const o = page.data.orders[0]
+  assert.equal(o.worker, 2)
+  await page.open(event({ id: o.id }))
+  page.setData({ body: '请提前联系' })
+  await page.action(event({ op: 'chat' }))
+  await page.logout()
+  await page.login({ role: '2' })
+  await page.open(event({ id: o.id }))
+  assert.equal(page.data.active.msgs.at(-1).body, '请提前联系')
+  for (const op of ['接单', '到达', '开工']) await page.action(event({ op }))
+  assert.equal(page.data.active.state, '服务中')
+  wx.chooseMedia = (o) => o.success({ tempFiles: [{ tempFilePath: 'tests/sample.png', size: 68 }] })
+  wx.getFileSystemManager = () => ({
+    readFile: (o) => o.success({ data: fs.readFileSync(o.filePath).toString('base64') }),
+  })
+  page.upload()
+  await wait(() => !page.data.busy && page.data.active.media.length)
+  page.setData({ body: '已完成' })
+  await page.action(event({ op: '完工' }))
+  assert.equal(page.data.active.state, '待审核')
+  await page.logout()
+  await page.login({ role: 'lead' })
+  assert.ok(page.data.orders.some((x) => x.id === o.id))
+  assert.ok(!page.data.staff.some((x) => x.team !== '青禾'))
+  assert.equal(errors.length, 0, String(errors))
+  console.log('PASS mini controller / HTTP / simulated wx adapter')
+})()

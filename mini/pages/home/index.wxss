@@ -1,0 +1,98 @@
+page {
+  background: #f4f8f4;
+  color: #163d32;
+  padding: 26rpx 26rpx calc(56rpx + env(safe-area-inset-bottom));
+  font-size: 29rpx;
+  line-height: 1.7;
+}
+.hero {
+  border-radius: 36rpx;
+  background: linear-gradient(115deg, #def1e4, #eff3d9);
+  padding: 34rpx;
+}
+.title {
+  font-size: 42rpx;
+  font-weight: bold;
+  margin: 16rpx 0;
+}
+.brand,
+.name {
+  font-size: 34rpx;
+  font-weight: bold;
+}
+.name {
+  margin: 18rpx 0;
+}
+.card {
+  background: white;
+  border-radius: 30rpx;
+  padding: 30rpx;
+  margin: 22rpx 0;
+  overflow-wrap: anywhere;
+}
+text,
+label {
+  color: #497565;
+  font-size: 26rpx;
+}
+button {
+  background: #117862;
+  color: white;
+  font-size: 29rpx;
+  border-radius: 22rpx;
+  margin: 18rpx auto;
+}
+button::after {
+  border: 0;
+}
+picker,
+input,
+textarea {
+  padding: 18rpx 12rpx;
+  border-bottom: 1rpx solid #e8eee9;
+}
+input,
+textarea {
+  background: white;
+  border-radius: 16rpx;
+  margin: 10rpx auto;
+}
+textarea {
+  width: 90%;
+  height: 120rpx;
+  background: #f6faf7;
+}
+.nav,
+.top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 24rpx;
+}
+.nav view {
+  padding: 12rpx 22rpx;
+}
+.on,
+.soft,
+.msg {
+  color: #147962;
+  background: #edf6f1;
+  border-radius: 18rpx;
+}
+.warn {
+  background: #fff0dc;
+  color: #a54e19;
+}
+.grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14rpx;
+  align-items: center;
+}
+.grid button {
+  width: 100%;
+}
+.msg {
+  padding: 16rpx;
+  margin: 14rpx 0;
+}
