@@ -60,6 +60,7 @@ Page({
     authKinds: ['user', 'worker', 'lead'],
     authNames: ['顾客', '员工', '机构负责人'],
     authIndex: 0,
+    remember: true,
     signup: false,
     username: '',
     password: '',
@@ -85,6 +86,17 @@ Page({
         demo: cfg.demo,
         wxEnabled: cfg.wx,
       })
+      const saved = wx.getStorageSync?.('helin.session.' + root())
+      if (saved) {
+        token = saved
+        try {
+          const actor = await call('who')
+          await this.login(null, { kind: actor.kind, token: saved })
+        } catch {
+          token = ''
+          wx.removeStorageSync?.('helin.session.' + root())
+        }
+      }
     } catch (e) {
       err(e)
     }
@@ -107,11 +119,16 @@ Page({
     clearInterval(this.poll)
     serial++
   },
-  async login(d) {
+  rememberDevice(e) {
+    this.setData({ remember: e.detail.value })
+  },
+  async login(d, existing) {
     try {
-      const session = await call('login', d)
+      const session = existing || (await call('login', d))
       if (session.kind === 'admin') throw Error('平台管理员请使用网页后台')
       token = session.token
+      if (d?.remember) wx.setStorageSync?.('helin.session.' + root(), token)
+      else if (!existing) wx.removeStorageSync?.('helin.session.' + root())
       serial++
       this.draft = null
       this.proof = null
@@ -120,6 +137,7 @@ Page({
         me: null,
         orders: [],
         people: [],
+        suggestions: [],
         analysis: '',
         text: '明天下午临时打扫卫生',
         cert: '',
@@ -165,6 +183,7 @@ Page({
     this.setData({ busy: true })
     const d = {
       username: this.data.username,
+      remember: this.data.remember,
       password: this.data.password,
       kind: this.data.authKinds[this.data.authIndex],
     }
@@ -189,6 +208,7 @@ Page({
     } catch {}
     token = ''
     serial++
+    wx.removeStorageSync?.('helin.session.' + root())
     this.team = []
     this.setData({
       current: 0,
@@ -333,6 +353,10 @@ Page({
     })
     await this.match()
   },
+  chooseSuggestion(e) {
+    this.setData({ 'f.service': e.currentTarget.dataset.service, analysis: '已选服务，请核对时间' })
+    this.match()
+  },
   async parse(event) {
     this.retryOrder = null
     const n = ++serial,
@@ -343,6 +367,23 @@ Page({
         context: event?.currentTarget?.dataset?.follow ? this.data.f : null,
       })
       if (n !== serial || q !== this.data.text) return
+      this.setData({ suggestions: r.suggestions || [] })
+      if (r.shortQuery) {
+        const city = r.city || this.data.f.city
+        this.setData({
+          f: {
+            ...this.data.f,
+            service: r.service,
+            city,
+            area:
+              r.area ||
+              (city === this.data.f.city ? this.data.f.area : this.data.regions[city]?.[0]),
+          },
+          analysis: '请选择服务，沿用当前筛选条件',
+          note: q,
+        })
+        return await this.match()
+      }
       this.setData({
         f: {
           ...this.data.f,

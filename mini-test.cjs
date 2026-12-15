@@ -15,6 +15,16 @@ global.Page = (p) => {
 global.wx = {
   showModal: (o) => (o.success ? o.success({ confirm: true }) : errors.push(o.content)),
   showToast: () => {},
+  store: new Map(),
+  getStorageSync(k) {
+    return this.store.get(k)
+  },
+  setStorageSync(k, v) {
+    this.store.set(k, v)
+  },
+  removeStorageSync(k) {
+    this.store.delete(k)
+  },
   request: async (o) => {
     try {
       const r = await fetch(o.url, {
@@ -56,7 +66,14 @@ async function wait(test) {
   page.reveal()
   assert.equal(page.data.visible, true)
   page.reveal()
-  await page.login(creds('user'))
+  await page.login({ ...creds('user'), remember: true })
+  assert.equal(wx.store.size, 1)
+  page.setData({ me: null })
+  await page.onLoad()
+  assert.equal(page.data.me.kind, 'user')
+  page.setData({ text: '冷气' })
+  await page.parse()
+  assert.equal(page.data.f.service, '空调清洗')
   assert.equal(page.data.me.kind, 'user')
   page.setData({ text: '明天晚上临时收纳，三年经验', address: '样例地址', contact: '顾客' })
   await page.parse()
@@ -70,6 +87,7 @@ async function wait(test) {
   page.setData({ body: '请提前联系' })
   await page.action(event({ op: 'chat' }))
   await page.logout()
+  assert.equal(wx.store.size, 0)
   await page.login(creds('2'))
   await page.open(event({ id: o.id }))
   assert.equal(page.data.active.msgs.at(-1).body, '请提前联系')

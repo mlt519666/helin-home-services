@@ -6,11 +6,11 @@ from http.client import HTTPConnection
 
 class Preview(unittest.TestCase):
     def test_cloud_trial(self):
-        subprocess.run([sys.executable, __file__, "probe"], check=True, timeout=40)
+        subprocess.run([sys.executable, __file__, "probe"], check=True, timeout=90)
 
 
 def probe():
-    host = "trial-test.onrender.com"
+    host = "helin-home-services.onrender.com"
     os.environ.update(RENDER="true", RENDER_EXTERNAL_HOSTNAME=host, PORT="0")
     import render_preview, threading
 
@@ -18,6 +18,8 @@ def probe():
     def serve(bind, handler):
         import server
 
+        with server.session() as db:
+            assert db.execute("SELECT count(*) FROM invitations").fetchone()[0] == 2008
         assert bind == "0.0.0.0"
         with server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as httpd:
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -37,7 +39,15 @@ def probe():
                     },
                 )
                 r = conn.getresponse()
-                out = r.status, r.read(), r.getheader("Set-Cookie")
+                out = (
+                    r.status,
+                    r.read(),
+                    "; ".join(
+                        x.split(";")[0] for x in r.headers.get_all("Set-Cookie", [])
+                    )
+                    if path == "/api/trial"
+                    else r.getheader("Set-Cookie"),
+                )
                 conn.close()
                 return out
 
@@ -51,6 +61,7 @@ def probe():
                 )
                 d = dict(
                     username="test_guest",
+                    remember=True,
                     password=secrets.token_urlsafe(16),
                     kind="user",
                 )
@@ -58,6 +69,7 @@ def probe():
                 code, body, cookie = request("/api/login", d)
                 assert (
                     code == 200
+                    and "Max-Age=2592000" in cookie
                     and "Secure" in cookie
                     and "HttpOnly" in cookie
                     and "token" not in json.loads(body)
@@ -70,7 +82,44 @@ def probe():
                     and not view["orders"]
                     and not view["staff"]
                 )
-                assert request("/api/upload", {}, cookie)[0] == 403
+                assert request("/api/logout", {}, cookie)[0] == 200
+                assert request("/api/who", {}, cookie)[0] == 401
+                code, _, temp = request("/api/login", d | dict(remember=False))
+                assert code == 200 and "Max-Age" not in temp
+                assert request("/api/trial", {"actor": "unknown"})[0] == 400
+                code, _, admin = request("/api/trial", {"actor": "admin"})
+                assert code == 200
+                data = json.loads(request("/api/view", {}, admin)[1])
+                assert (
+                    len(data["staff"]) == 2005
+                    and len(data["accounts"]) == 2008
+                    and len(data["orders"]) == 10
+                )
+                assert (
+                    request(
+                        "/api/price", dict(name="冰箱清洗", fee=11100, on=1), admin
+                    )[0]
+                    == 200
+                )
+                other = request("/api/trial", {"actor": "user"})[2]
+                assert (
+                    json.loads(request("/api/view", {}, other)[1])["fees"]["冰箱清洗"]
+                    != 11100
+                )
+                assert request("/api/who", {}, admin.split(";")[0])[0] == 401
+                for who in ["1", "4", "lead", "user"]:
+                    code, _, trial = request("/api/trial", dict(actor=who), admin)
+                    assert code == 200
+                    view = json.loads(request("/api/view", {}, trial)[1])
+                    assert view["me"]["id"] == who and view["fees"]["冰箱清洗"] == 11100
+                    assert request("/api/logout", {}, trial)[0] == 200
+                    assert request("/api/who", {}, trial)[0] == 401
+                assert (
+                    json.loads(request("/api/view", {}, temp.split(";")[0])[1])["fees"][
+                        "冰箱清洗"
+                    ]
+                    != 11100
+                )
             finally:
                 httpd.shutdown()
 

@@ -35,7 +35,9 @@ class Handler(BaseHTTPRequestHandler):
         if status in (429, 503):
             self.send_header("Retry-After", "3")
         if cookie is not None:
-            self.send_header("Set-Cookie", transport.cookie(cookie))
+            self.send_header(
+                "Set-Cookie", transport.cookie(cookie, getattr(self, "remember", False))
+            )
         if location:
             self.send_header("Location", location)
         self.end_headers()
@@ -56,7 +58,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(303, b"", location=access.PATHS[actor["kind"]])
             name = "index.html"
         elif path == "/":
-            name = "login.html"
+            return self.login_page()
         elif path in [
             "/app.js",
             "/login.js",
@@ -75,6 +77,11 @@ class Handler(BaseHTTPRequestHandler):
             "svg": "image/svg+xml",
         }[name.split(".")[-1]]
         return self.send(200, (ROOT / "web" / name).read_bytes(), mime)
+
+    def login_page(self):
+        return self.send(
+            200, (ROOT / "web/login.html").read_bytes(), "text/html; charset=utf-8"
+        )
 
     def do_POST(self):
         acquired = False
@@ -131,6 +138,7 @@ class Handler(BaseHTTPRequestHandler):
             if is_web:
                 if op == "login":
                     cookie = result.pop("token")
+                    self.remember = d.get("remember") is True
                 if op in ["logout", "password"]:
                     cookie = ""
             return self.send(200, result, cookie=cookie)

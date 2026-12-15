@@ -1,4 +1,20 @@
-# 禾邻家政 · 多城服务与四端工作区 v0.5
+# 禾邻家政 · 四端云体验与智能检索 v0.6
+
+**[打开在线版 · helin-home-services.onrender.com](https://helin-home-services.onrender.com/)** ｜ [账号激活、训练结果与复验](docs/11-四端激活与模糊检索.md)
+
+在登录页下方选顾客、应急员工、长期员工、机构负责人或管理后台。每个浏览器有独立的体验数据。退出后在同一浏览器切换身份，可接续查看同一笔订单。需要手机、电脑共同操作时，请使用共享区注册账号和项目持有人分发的个人激活链接。
+
+**默认记住当前设备，最长 30 天。** 免费实例重启、休眠或再次发布后清空云端账号与数据，独立体验区另有 1 小时闲置限制。请勿上传真实证件或使用常用密码。本机激活册不随仓库发布。
+
+### 输入短词即可找服务
+
+输入「厨房」可选除油、灶台清洁和收纳等项目。「冷气」会找到空调清洗，「空条清洗」也能识别。点击推荐直接沿用选定的城市、日期、时间和预算。
+
+![厨房相关服务和应急报价](docs/fuzzy.png)
+
+六轮离线训练使用 622 个派生样本。63 条定向样本首次命中 62 条，补词和纠正一条标签后命中 63 条。详见[评测程序](evaluate_search.py)和[样本限制](docs/11-四端激活与模糊检索.md)。本轮 77 项自动化测试通过。
+
+## 产品与运行方式
 
 微信顾客、员工、机构负责人共用一套原生小程序，平台人员使用 Web 管理后台。浏览器也提供三个业务角色的演示工作区。中文分类器、资格过滤、预约和收入记录在本机运行，无需在线 AI 密钥。
 
@@ -6,7 +22,7 @@
 
 ## 从一句话到预约
 
-在[顾客端](http://127.0.0.1:8795/customer)输入「上海徐汇区明天下午三点临时洗空调，预算三百元」。点击 **AI 解析**，核对区域、时间与服务，再打开人员详情。新演示库中此项基础价 149 元，应急加价 20 元，总价 169 元。也可以点「换个需求示例」，试试跨城市、长期周期、宠物或预算限制。
+在[在线顾客端](https://helin-home-services.onrender.com/customer)输入「上海徐汇区明天下午三点临时洗空调，预算三百元」。点击 **AI 解析**，核对区域、时间与服务，再打开人员详情。新演示库中此项基础价 149 元，应急加价 20 元，总价 169 元。也可以点「换个需求示例」，试试跨城市、长期周期、宠物或预算限制。
 
 ![跨城解析与报价](docs/cross-city.png)
 
@@ -157,10 +173,10 @@ python server.py
 |[test_server.py](test_server.py)、[race.py](race.py)|单元、事务、权限与同档竞争|
 |[browser.cjs](browser.cjs)、[mini-test.cjs](mini-test.cjs)、[compile-mini.cjs](compile-mini.cjs)、[mini-preview.cjs](mini-preview.cjs)|浏览器流程、模拟微信接口、模板编译和截图|
 
-## 验收与边界
+## v0.5 历史验收与边界
 
 2026-12-15，75 项自动测试、20,800 组匹配、原有 100 条和新增 510 条离线合成回归样本、2/10/50 主体同档竞争、本地 Chrome 交易链、WXML/WXSS 编译、模拟微信控制器与 HTTP 联调已执行。测试条件、失败记录和复现步骤见 [验证手册](docs/05-部署与验证.md)。没有真机、支付渠道、公网压测、模型盲测或生产部署结论。
 
 可在本地验证长期合同参数、跨日班次、月薪、机构分佣、模拟退款和附件初审。真实业务费率、考勤制度、地图路线、资质真伪、支付渠道、内容扫描和资料保留策略仍需确认。服务端当前为本机 SQLite 单写与 HTTP 标准库实现。私有部署上线前须完成认证加固、HTTPS、媒体与容量验证。
 
-本轮记录了[合成目录与分页验证](https://github.com/mlt519666/engineering-playbook/blob/79590bd3ea4c99e3eb213b57e0a54dbe7237e8b6/cases/directory-scale.md)。v0.4 记录了[HTTP 入口与字段权限复测](https://github.com/mlt519666/engineering-playbook/blob/822046d2d339574e97064d430c6a89315a16c6a7/cases/scoped-dashboard-http.md)。前版补充了[累计分配与回执重放案例](https://github.com/mlt519666/engineering-playbook/blob/9bcb08d81ea566dd651a4232d7e0658384835c5a/cases/monotone-allocation.md)。前版经验追溯见 [工程经验库的匿名案例](https://github.com/mlt519666/engineering-playbook/blob/1641b6081ae5406bd2a1af0203dd74b7162be2ff/cases/local-workflow-matrix.md)。仅抽取通用验证方法。项目仓库保持私有，未授予对外发布或宣传许可。
+v0.6 [公开体验与账号隔离经验](https://github.com/mlt519666/engineering-playbook/blob/main/cases/isolated-visitor.md)。v0.5 记录了[合成目录与分页验证](https://github.com/mlt519666/engineering-playbook/blob/79590bd3ea4c99e3eb213b57e0a54dbe7237e8b6/cases/directory-scale.md)。v0.4 记录了[HTTP 入口与字段权限复测](https://github.com/mlt519666/engineering-playbook/blob/822046d2d339574e97064d430c6a89315a16c6a7/cases/scoped-dashboard-http.md)。前版补充了[累计分配与回执重放案例](https://github.com/mlt519666/engineering-playbook/blob/9bcb08d81ea566dd651a4232d7e0658384835c5a/cases/monotone-allocation.md)。前版经验追溯见 [工程经验库的匿名案例](https://github.com/mlt519666/engineering-playbook/blob/1641b6081ae5406bd2a1af0203dd74b7162be2ff/cases/local-workflow-matrix.md)。仅抽取通用验证方法。项目仓库保持私有，未授予对外发布或宣传许可。

@@ -1,0 +1,44 @@
+{
+  "n": 63,
+  "rounds": [
+    {
+      "epochs": 0,
+      "first": 6,
+      "top3": 8
+    },
+    {
+      "epochs": 1,
+      "first": 61,
+      "top3": 61
+    },
+    {
+      "epochs": 3,
+      "first": 61,
+      "top3": 61
+    },
+    {
+      "epochs": 6,
+      "first": 62,
+      "top3": 62
+    }
+  ],
+  "updates": [
+    605,
+    488,
+    342,
+    253,
+    215,
+    183
+  ],
+  "examples": 614,
+  "misses": [
+    [
+      "衬衫有褶皱",
+      "衣物熨烫",
+      []
+    ]
+  ],
+  "regression": {
+    "correct": 510
+  }
+}

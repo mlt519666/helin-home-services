@@ -1,0 +1,38 @@
+{
+  "n": 63,
+  "rounds": [
+    {
+      "epochs": 0,
+      "first": 6,
+      "top3": 8
+    },
+    {
+      "epochs": 1,
+      "first": 62,
+      "top3": 62
+    },
+    {
+      "epochs": 3,
+      "first": 63,
+      "top3": 63
+    },
+    {
+      "epochs": 6,
+      "first": 63,
+      "top3": 63
+    }
+  ],
+  "updates": [
+    613,
+    483,
+    324,
+    254,
+    215,
+    175
+  ],
+  "examples": 622,
+  "misses": [],
+  "regression": {
+    "correct": 510
+  }
+}

@@ -55,28 +55,36 @@ async function request(op, data) {
   if (!r.ok) throw Error(j.error || '暂时无法登录')
   return j
 }
-if ($('#trial'))
-  $('#trial').onclick = async () => {
-    $('#trial').disabled = true
-    $('#note').textContent = '正在准备体验账号…'
-    const d = {
-      username: 'trial_' + crypto.randomUUID().slice(0, 18),
-      password: crypto.randomUUID(),
-      kind: 'user',
-    }
+if (!code)
+  request('who', {})
+    .then((user) => {
+      if (!signup && !form.username.value && !form.password.value)
+        location.replace(
+          { user: '/customer', worker: '/worker', admin: '/admin', lead: '/agency' }[user.kind],
+        )
+    })
+    .catch(() => {})
+for (const b of document.querySelectorAll('[data-trial]'))
+  b.onclick = async () => {
+    const buttons = document.querySelectorAll('[data-trial]')
+    buttons.forEach((x) => (x.disabled = true))
+    $('#note').textContent = '正在准备独立体验区…'
     try {
-      await request('register', d)
-      const user = await request('login', d)
+      const user = await request('trial', {
+        actor: b.dataset.trial,
+        remember: form.remember.checked,
+      })
       location.replace(user.path)
     } catch (e) {
       $('#note').textContent = e.message
-      $('#trial').disabled = false
+      buttons.forEach((x) => (x.disabled = false))
     }
   }
 form.onsubmit = async (e) => {
   e.preventDefault()
   $('#enter').disabled = true
   const d = Object.fromEntries(new FormData(form))
+  d.remember = form.remember.checked
   $('#note').textContent = '正在验证…'
   try {
     if (signup) {

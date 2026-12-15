@@ -1355,3 +1355,55 @@ dialog .pw .eye {
   max-height: 365px;
   overflow: auto;
 }
+
+.credentials .remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  margin: 3px 0 13px;
+}
+.credentials .remember input {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  accent-color: #117964;
+}
+.trials {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin: 8px 0;
+}
+.trials button {
+  font-size: 13px;
+}
+.trials button:first-child {
+  grid-column: 1/-1;
+  color: #116853;
+  font-weight: bold;
+}
+.credentials:has(.trials) {
+  padding: 22px 9%;
+}
+.credentials:has(.trials) h2 {
+  margin: 12px 0;
+}
+.credentials:has(.trials) p {
+  font-size: 12px;
+  color: #556c62;
+}
+
+.suggestions:not(:empty) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 12px 0 6px;
+}
+.suggestions button {
+  font-size: 13px;
+  padding: 7px 11px;
+  border-radius: 20px;
+}

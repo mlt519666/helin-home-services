@@ -121,6 +121,23 @@ class Market(unittest.TestCase):
         with self.assertRaises(Reject):
             self.call("user", "match", **args)
 
+    def test_short_queries(self):
+        for text, expected in [
+            ("冷气", "空调清洗"),
+            ("做菜", "上门做饭"),
+            ("纱窗", "纱窗清洗"),
+            ("空调清冼", "空调清洗"),
+            ("沙发或者地毯", ""),
+            ("维修空调", ""),
+            ("不需要沙发，只要冰柜", "冰箱清洗"),
+        ]:
+            r = self.call("user", "parse", text=text)
+            self.assertEqual(r["service"], expected, text)
+        self.call("admin", "price", name="空调清洗", fee=10000, on=0)
+        r = self.call("user", "parse", text="空调清洗")
+        self.assertNotIn("空调清洗", r["suggestions"])
+        self.assertFalse(r["service"])
+
     def test_password_bounds(self):
         for p in ["12345", " " * 6, "长" * 129]:
             with self.assertRaises(Reject):

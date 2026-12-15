@@ -200,6 +200,28 @@ function draw() {
   screen()
 }
 let catalogSearch = ''
+let suggestTimer
+function displayedPrice(s) {
+  const terms = data.catalog.find((c) => c.service === s)
+  return money(
+    data.fees[s] + (form.mode === '应急' ? terms?.urgent || 0 : 0) - (terms?.discount || 0),
+  )
+}
+function suggestionBar(items) {
+  return items?.length
+    ? '<small>相关服务</small>' +
+        items
+          .filter((s) => Object.hasOwn(data.fees, s))
+          .map((s) =>
+            btn(
+              s + ' · ' + displayedPrice(s),
+              'service:' + s,
+              s === form.service ? 'primary' : 'soft',
+            ),
+          )
+          .join('')
+    : ''
+}
 let sampleIndex = 0
 let category = '',
   keyword = '',
@@ -212,11 +234,7 @@ function directory() {
   return (
     names
       .map((s) =>
-        btn(
-          s + ' · ' + money(data.fees[s]),
-          'service:' + s,
-          s === form.service ? 'primary' : 'soft',
-        ),
+        btn(s + ' · ' + displayedPrice(s), 'service:' + s, s === form.service ? 'primary' : 'soft'),
       )
       .join('') || '<p>未找到服务，请更换关键词或分类。</p>'
   )
@@ -252,6 +270,7 @@ function pager(rows) {
 function landing() {
   main.innerHTML = `<div class="hero"><small>禾邻到家　·　智能选人</small><h1>今天，家里需要什么？</h1><p>时间、服务、经验要求，一句话告诉我们。</p></div>
  <section class="panel"><div class="search"><b>✦</b><input maxlength="180" aria-label="服务需求" value="${esc(query)}">${btn('AI 解析', 'parse', 'primary')}</div>
+ <div class="suggestions" aria-live="polite">${suggestionBar(lastIntent?.suggestions)}</div>
  ${config.demo && Object.keys(data.fees).length > 4 ? '<div class="sample">' + btn('换个需求示例', 'example', 'link') + '<small>可修改示例，再点击 AI 解析</small></div>' : ''}
  ${info ? '<div class="explain">' + esc(info) + (lastIntent ? btn('补充上一轮条件', 'follow', 'link') : '') + '</div>' : ''}
  <div class="services">${Object.keys(data.fees)
@@ -259,7 +278,7 @@ function landing() {
    .map((s, i) =>
      btn(s, 'service:' + s, form.service === s ? 'active' : '').replace(
        '>' + s + '</button>',
-       `><svg viewBox="0 0 24 24" style="background:${['#d4eee2', '#dfebff', '#fee9ca', '#f6dede'][i]}" stroke="${['#197d60', '#4977b6', '#bb792a', '#ba6255'][i]}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="${icons[Object.keys({ 日常保洁: 1, 深度保洁: 1, 整理收纳: 1, 上门做饭: 1 }).indexOf(s)]}"/></svg><span><b>${s}</b><small>${money(data.fees[s])} / 次</small></span></button>`,
+       `><svg viewBox="0 0 24 24" style="background:${['#d4eee2', '#dfebff', '#fee9ca', '#f6dede'][i]}" stroke="${['#197d60', '#4977b6', '#bb792a', '#ba6255'][i]}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"><path d="${icons[Object.keys({ 日常保洁: 1, 深度保洁: 1, 整理收纳: 1, 上门做饭: 1 }).indexOf(s)]}"/></svg><span><b>${s}</b><small>${displayedPrice(s)} / 次</small></span></button>`,
      ),
    )
    .join('')}</div>
@@ -759,8 +778,20 @@ async function handle(cmd) {
     if (a === 'parse' || a === 'follow') {
       const q = query,
         r = await api('parse', { text: q, context: a === 'follow' ? form : null })
-      lastIntent = r
       if (q !== query) return
+      lastIntent = r
+      if (r.shortQuery) {
+        form.service = r.service
+        if (r.city) {
+          form.city = r.city
+          form.area = r.area || data.regions[r.city]?.[0] || ''
+        }
+        info =
+          (r.service ? '识别为 ' + r.service : '请从相关服务中选择') +
+          ' · 沿用当前时间和筛选条件，可继续调整'
+        landing()
+        return match()
+      }
       form = {
         ...form,
         service: r.service,
@@ -794,7 +825,7 @@ async function handle(cmd) {
         ' · 本地分类模型'
     } else if (a === 'service') {
       form.service = id
-      info = ''
+      info = '已选择 ' + id + ' · 请核对服务时间与条件'
     } else {
       form.mode = '应急'
       form.start = ''
@@ -1148,7 +1179,20 @@ document.oninput = (e) => {
     keyword = e.target.value.trim()
     $('.options').innerHTML = directory()
   }
-  if (e.target.closest('.search')) query = e.target.value
+  if (e.target.closest('.search')) {
+    query = e.target.value
+    clearTimeout(suggestTimer)
+    const q = query.trim(),
+      box = $('.suggestions')
+    box.replaceChildren()
+    if (q)
+      suggestTimer = setTimeout(async () => {
+        try {
+          const r = await api('parse', { text: q })
+          if (q === query.trim() && box.isConnected) box.innerHTML = suggestionBar(r.suggestions)
+        } catch {}
+      }, 320)
+  }
 }
 document.onkeydown = (e) => {
   if (e.key === 'Enter' && e.target.closest('.search')) $('.search button').click()

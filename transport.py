@@ -18,9 +18,10 @@ def browser_session(headers):
     return jar[cookie_name].value if cookie_name in jar else ""
 
 
-def cookie(value):
+def cookie(value, remember=False):
     return (
-        f"{cookie_name}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={28800 if value else 0}"
+        f"{cookie_name}={value}; Path=/; HttpOnly; SameSite=Strict;"
+        + (" Max-Age=0" if not value else " Max-Age=2592000" if remember else "")
         + ("; Secure" if secure else "")
     )
 

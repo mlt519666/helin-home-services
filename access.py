@@ -73,12 +73,15 @@ def register(c, d, name, salt, digest):
     return {"registered": True}
 
 
-def issue(c, actor):
+def issue(c, actor, remember=False):
     row = get(c, "SELECT id,kind FROM accounts WHERE id=? AND active", actor)
     check(row, "登录失败，请检查账号、密码和身份", 403)
     token = secrets.token_urlsafe(32)
     c.execute("DELETE FROM sessions WHERE expires<=?", (now(),))
-    c.execute("INSERT INTO sessions VALUES(?,?,?)", (sha(token), actor, now() + 28800))
+    c.execute(
+        "INSERT INTO sessions VALUES(?,?,?)",
+        (sha(token), actor, now() + (2592000 if remember else 28800)),
+    )
     return dict(token=token, role=actor, kind=row["kind"], path=PATHS[row["kind"]])
 
 
@@ -105,7 +108,7 @@ def authenticate(c, op, d):
         d["kind"],
     )
     check(active, "登录失败，请检查账号、密码和身份", 403)
-    return issue(c, active["id"])
+    return issue(c, active["id"], d.get("remember") is True)
 
 
 def change_password(c, actor, old, new):

@@ -53,10 +53,17 @@ def extra(c, a, op, d):
         if DEMO and get(
             c, "SELECT name FROM services WHERE name=?", market.SERVICES[0]
         ):
-            return market.resolve(
+            result = market.resolve(
                 result, text, prior if isinstance(prior, dict) else None
             )
-        return result
+        from search_ai import enrich
+
+        return enrich(
+            result,
+            text,
+            {row[0] for row in c.execute("SELECT name FROM services WHERE live=1")},
+            prior,
+        )
     if op == "draft":
         o = order(c, a, d.get("id"))
         check(o["rev"] == d.get("rev"), "版本已变化", 409)

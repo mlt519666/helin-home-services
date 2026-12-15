@@ -1,5 +1,8 @@
 import sqlite3, time, os, hashlib, json, secrets
 from contextlib import contextmanager
+from contextvars import ContextVar
+
+trial_path = ContextVar("trial_path", default=None)
 from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
 from intelligence import extract, personalized
@@ -94,7 +97,7 @@ def setup():
 
 @contextmanager
 def session():
-    db = sqlite3.connect(DB, timeout=8)
+    db = sqlite3.connect(trial_path.get() or DB, timeout=8)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     try:

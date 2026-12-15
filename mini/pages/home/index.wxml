@@ -9,6 +9,7 @@
  <input placeholder="用户名" data-k="username" value="{{username}}" bindinput="input"/>
  <view class="pw"><input password="{{!visible}}" maxlength="128" placeholder="密码至少 6 位" data-k="password" value="{{password}}" bindinput="input"/><text bindtap="reveal">{{visible?'隐藏':'显示'}}密码</text></view>
  <input wx:if="{{signup}}" password placeholder="邀请码（普通顾客可留空）" data-k="secret" bindinput="input"/>
+ <view>记住此设备，最长 30 天 <switch checked="{{remember}}" bindchange="rememberDevice"/></view>
  <button bindtap="signIn" loading="{{busy}}">{{signup?'注册并登录':'登录'}}</button>
  <button class="soft" bindtap="toggleAuth">{{signup?'已有账号，返回登录':'注册新账号'}}</button>
 </view>
@@ -17,7 +18,7 @@
  <block wx:if="{{tab==='找服务'}}">
  <view class="hero"><text>禾邻到家 · AI 选人</text><view class="title">今天，家里需要什么？</view>
  <input value="{{text}}" maxlength="180" data-k="text" bindinput="input" placeholder="说说你的需求"/>
- <button bindtap="parse">智能解析</button><button class="soft" wx:if="{{analysis}}" data-follow="1" bindtap="parse">按上一轮条件补充</button><text>{{analysis}}</text></view>
+ <button bindtap="parse">智能解析</button><button class="soft" wx:if="{{analysis}}" data-follow="1" bindtap="parse">按上一轮条件补充</button><text>{{analysis}}</text><button wx:for="{{suggestions}}" wx:key="*this" data-service="{{item}}" class="soft" bindtap="chooseSuggestion">{{item}}</button></view>
  <view class="card">
  <view class="grid">
  <picker range="{{services}}" data-source="services" data-k="service" bindchange="choose">服务　{{f.service||'请选择'}} ›</picker>
