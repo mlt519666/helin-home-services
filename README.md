@@ -2,6 +2,18 @@
 
 **[打开在线版 · helin-home-services.onrender.com](https://helin-home-services.onrender.com/)** ｜ [账号激活、训练结果与复验](docs/11-四端激活与模糊检索.md)
 
+<!-- architecture-playbook:start -->
+## Architecture & Playbook
+
+[跨项目选型](https://github.com/mlt519666/engineering-playbook) · [专项库](https://github.com/mlt519666/workflow-engineering-playbook) · [PRD 触发矩阵](https://github.com/mlt519666/workflow-engineering-playbook/blob/13905505acc1db90ed2a61a7f8fee34df8c777cb/prd-trigger-matrix.md) · [源码演进与反向溯源](https://github.com/mlt519666/workflow-engineering-playbook/blob/13905505acc1db90ed2a61a7f8fee34df8c777cb/cases/evolution.md)
+
+基线 `6f03f44`。原生微信与 Web 分角色展示，Python 标准库配 SQLite WAL 支持单机私有运行。离线召回后再校验资格与档期，读侧按权限和版本复用快照，写侧在事务内裁决竞争。持续多机写入需重新设计数据库与事件交付。
+
+[本机性能复验](https://github.com/mlt519666/workflow-engineering-playbook/blob/13905505acc1db90ed2a61a7f8fee34df8c777cb/evidence/results.md) · [前端改版模板](https://github.com/mlt519666/workflow-engineering-playbook/tree/13905505acc1db90ed2a61a7f8fee34df8c777cb/templates/frontend) · [并发模板](https://github.com/mlt519666/workflow-engineering-playbook/tree/13905505acc1db90ed2a61a7f8fee34df8c777cb/templates/backend-concurrency) · [Agent Skill](https://github.com/mlt519666/workflow-engineering-playbook/blob/13905505acc1db90ed2a61a7f8fee34df8c777cb/agent-skills/workflow-architecture/SKILL.md)
+
+三轮大目录测试每轮 10 并发读 60 次，P99 为 453.42–464.46 ms，成功正文 38.478–40.123 MiB/s。仅代表本机回环。详见 [第 1 轮](docs/bench-v7-1.json)、[第 2 轮](docs/bench-v7-2.json)、[第 3 轮](docs/bench-v7-3.json)。经验库需相应访问权限。
+<!-- architecture-playbook:end -->
+
 在登录页下方选顾客、应急员工、长期员工、机构负责人或管理后台。每个浏览器有独立的体验数据。退出后在同一浏览器切换身份，可接续查看同一笔订单。需要手机、电脑共同操作时，请使用共享区注册账号和项目持有人分发的个人激活链接。
 
 **默认记住当前设备，最长 30 天。** 免费实例重启、休眠或再次发布后清空云端账号与数据，独立体验区另有 1 小时闲置限制。请勿上传真实证件或使用常用密码。本机激活册不随仓库发布。

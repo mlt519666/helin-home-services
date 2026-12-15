@@ -53,6 +53,8 @@ def probe():
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
 
+    sizes = []
+
     def request(op, token, args):
         start = time.perf_counter()
         try:
@@ -69,10 +71,13 @@ def probe():
                 },
             )
             r = conn.getresponse()
-            data = json.loads(r.read())
+            payload = r.read()
+            data = json.loads(payload)
             conn.close()
             if op == "view" and r.status == 200:
                 assert len(data["orders"]) == 120
+            if r.status == 200:
+                sizes.append(len(payload))
             return r.status, round((time.perf_counter() - start) * 1000, 2)
         except Exception:
             return 0, round((time.perf_counter() - start) * 1000, 2)
@@ -90,6 +95,7 @@ def probe():
                 ).encode()
             )
     for op, n, parallel in [("view", 60, 10), ("book", 50, 50)]:
+        sizes.clear()
         gate = threading.Barrier(parallel)
 
         def one(i):
@@ -123,6 +129,8 @@ def probe():
         lat = sorted(t for _, t in pairs)
         report[op] = dict(
             count=n,
+            successBodyBytes=sum(sizes),
+            successMiBps=round(sum(sizes) / elapsed / 1048576, 3),
             parallel=parallel,
             status={k: statuses.count(k) for k in set(statuses)},
             rps=round(n / elapsed, 2),
