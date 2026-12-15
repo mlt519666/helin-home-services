@@ -149,20 +149,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.media_slots.release()
 
 
-if __name__ == "__main__":
-    setup()
-    if DEMO and os.getenv("HELIN_MARKET", "1") == "1":
-        from market import expand
-
-        with session() as db:
-            expand(db)
-    if not DEMO and os.getenv("HELIN_ORIGIN"):
-        check(
-            os.environ["HELIN_ORIGIN"].startswith("https://") and transport.secure,
-            "外部域名必须使用 HTTPS 和 Secure Cookie",
-        )
-    check(not (DEMO and os.getenv("HELIN_ORIGIN")), "演示库不能绑定外部域名")
-
+def serve(bind, handler):
     def sweep():
         import time
 
@@ -178,6 +165,20 @@ if __name__ == "__main__":
                 continue
 
     threading.Thread(target=sweep, daemon=True).start()
-    ThreadingHTTPServer(
-        ("127.0.0.1", int(os.getenv("PORT", "8795"))), Handler
-    ).serve_forever()
+    ThreadingHTTPServer((bind, int(os.getenv("PORT", "8795"))), handler).serve_forever()
+
+
+if __name__ == "__main__":
+    setup()
+    if DEMO and os.getenv("HELIN_MARKET", "1") == "1":
+        from market import expand
+
+        with session() as db:
+            expand(db)
+    if not DEMO and os.getenv("HELIN_ORIGIN"):
+        check(
+            os.environ["HELIN_ORIGIN"].startswith("https://") and transport.secure,
+            "外部域名必须使用 HTTPS 和 Secure Cookie",
+        )
+    check(not (DEMO and os.getenv("HELIN_ORIGIN")), "演示库不能绑定外部域名")
+    serve("127.0.0.1", Handler)

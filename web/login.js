@@ -55,6 +55,24 @@ async function request(op, data) {
   if (!r.ok) throw Error(j.error || '暂时无法登录')
   return j
 }
+if ($('#trial'))
+  $('#trial').onclick = async () => {
+    $('#trial').disabled = true
+    $('#note').textContent = '正在准备体验账号…'
+    const d = {
+      username: 'trial_' + crypto.randomUUID().slice(0, 18),
+      password: crypto.randomUUID(),
+      kind: 'user',
+    }
+    try {
+      await request('register', d)
+      const user = await request('login', d)
+      location.replace(user.path)
+    } catch (e) {
+      $('#note').textContent = e.message
+      $('#trial').disabled = false
+    }
+  }
 form.onsubmit = async (e) => {
   e.preventDefault()
   $('#enter').disabled = true

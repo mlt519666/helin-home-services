@@ -10,7 +10,7 @@ function showIdentity() {
   document.title = portals[kind] + ' · 禾邻'
   $('#identity').textContent = portals[kind] + ' / ' + data.me.name
   $('footer').textContent = config.demo
-    ? '禾邻家政 · 本地体验数据，请勿填写真实资料'
+    ? '禾邻家政 · 体验数据，请勿填写真实资料'
     : '禾邻家政 · 私有工作区'
 }
 function profile(x) {
