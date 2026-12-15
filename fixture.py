@@ -16,6 +16,17 @@ def seed():
             tokens[w] = dispatch("login", dict(role=w))["token"]
         return dispatch(op, d, tokens[w])
 
+    call("admin", "policy", team="青禾", agency=1200, platform=500)
+    call("admin", "policy", team="春和", agency=900, platform=400)
+    call(
+        "admin",
+        "catalog",
+        service="日常保洁",
+        details="地面清扫、家具除尘、厨房基础清洁",
+        excluded="高空擦窗、拆洗家电",
+        urgent=0,
+        discount=0,
+    )
     image = base64.b64encode((ROOT / "tests/sample.png").read_bytes()).decode()
     for j, (worker, s, steps) in enumerate(
         [
@@ -64,6 +75,62 @@ def seed():
                     op, ""
                 ),
             )
+    first = day().replace(day=1)
+    end = (first + timedelta(days=65)).replace(day=1) - timedelta(days=1)
+    call(
+        "lead",
+        "plan",
+        worker=4,
+        first=first.isoformat(),
+        last=end.isoformat(),
+        week="".join(
+            map(
+                str,
+                sorted(
+                    {
+                        1,
+                        2,
+                        3,
+                        4,
+                        5,
+                        (day() + timedelta(days=2)).isoweekday(),
+                        (day() + timedelta(days=4)).isoweekday(),
+                    }
+                ),
+            )
+        ),
+        starts="09:00",
+        ends="17:00",
+        salary=720000,
+        trial=7,
+        trialRate=90,
+        overtime=4500,
+    )
+    with session() as db:
+        db.execute(
+            "UPDATE shifts SET status='出勤',actual=480,extra=CASE WHEN id%4=0 THEN 60 ELSE 0 END WHERE worker=4 AND start<?",
+            (day().isoformat(),),
+        )
+    call("lead", "wages", worker=4, month=first.isoformat()[:7], state="草稿", rev=0)
+    call(
+        "user",
+        "申诉",
+        id=1,
+        rev=6,
+        body="未按菜单完成",
+        category="服务质量",
+        request="部分退费",
+    )
+    call("admin", "受理", id=1, rev=7)
+    call(
+        "admin",
+        "办结",
+        id=1,
+        rev=8,
+        body="同意退还部分服务费",
+        refund=1800,
+        channel="模拟失败",
+    )
     call("5", "cert", cert="家政技能证 · 样例 005", expires="2030-08-31")
 
 

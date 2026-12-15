@@ -34,3 +34,30 @@ CREATE TABLE IF NOT EXISTS reallocations(parent INTEGER PRIMARY KEY REFERENCES o
 CREATE TABLE IF NOT EXISTS support(oid INTEGER PRIMARY KEY REFERENCES orders,at INTEGER,done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS payouts(oid INTEGER PRIMARY KEY REFERENCES orders,cents INTEGER,actor TEXT,at INTEGER);
 CREATE TABLE IF NOT EXISTS prefs(oid INTEGER PRIMARY KEY REFERENCES orders,years INTEGER,budget INTEGER,pet INTEGER);
+CREATE TABLE IF NOT EXISTS policy(team TEXT PRIMARY KEY,agency INTEGER,platform INTEGER);
+CREATE TABLE IF NOT EXISTS catalog(service TEXT PRIMARY KEY,details TEXT,excluded TEXT,urgent INTEGER,discount INTEGER);
+CREATE TABLE IF NOT EXISTS territories(worker INTEGER PRIMARY KEY,areas TEXT,lat REAL,lng REAL);
+CREATE TABLE IF NOT EXISTS terms(oid INTEGER PRIMARY KEY REFERENCES orders,team TEXT,agency INTEGER,platform INTEGER,starts TEXT,ends TEXT,base INTEGER,extra INTEGER,discount INTEGER);
+CREATE TABLE IF NOT EXISTS archived_plans(worker INTEGER,rev INTEGER,first TEXT,last TEXT,snapshot TEXT,PRIMARY KEY(worker,rev));
+CREATE TABLE IF NOT EXISTS plans(worker INTEGER PRIMARY KEY REFERENCES workers,team TEXT,first TEXT,last TEXT,week TEXT,starts TEXT,ends TEXT,salary INTEGER,trial INTEGER,trialRate INTEGER,overtime INTEGER,rev INTEGER);
+CREATE TABLE IF NOT EXISTS shifts(id INTEGER PRIMARY KEY,worker INTEGER REFERENCES workers,start TEXT,finish TEXT,status TEXT,actual INTEGER DEFAULT 0,extra INTEGER DEFAULT 0,note TEXT DEFAULT '',rev INTEGER DEFAULT 1,UNIQUE(worker,start));
+CREATE INDEX IF NOT EXISTS by_shift ON shifts(worker,start,finish);
+CREATE TABLE IF NOT EXISTS payroll(worker INTEGER,month TEXT,team TEXT,detail TEXT,total INTEGER,state TEXT,rev INTEGER,PRIMARY KEY(worker,month));
+CREATE TABLE IF NOT EXISTS disputes(id INTEGER PRIMARY KEY,oid INTEGER REFERENCES orders,category TEXT,request TEXT,body TEXT,decision TEXT,amount INTEGER,reason TEXT,created INTEGER,closed INTEGER);
+CREATE TABLE IF NOT EXISTS returns(id TEXT PRIMARY KEY,caseid INTEGER UNIQUE REFERENCES disputes,oid INTEGER REFERENCES orders,amount INTEGER,state TEXT,attempts INTEGER,at INTEGER);
+CREATE TABLE IF NOT EXISTS credits(ref TEXT PRIMARY KEY REFERENCES returns,client TEXT,cents INTEGER,at INTEGER);
+CREATE TABLE IF NOT EXISTS reversals(ref TEXT PRIMARY KEY REFERENCES returns,oid INTEGER,amount INTEGER,at INTEGER);
+CREATE TABLE IF NOT EXISTS rework(parent INTEGER,child INTEGER PRIMARY KEY REFERENCES orders,caseid INTEGER UNIQUE);
+CREATE TABLE IF NOT EXISTS settlements(oid INTEGER,party TEXT,cents INTEGER,rev INTEGER,PRIMARY KEY(oid,party));
+CREATE TABLE IF NOT EXISTS certificates(worker INTEGER,rev INTEGER,document BLOB,mime TEXT,checkby TEXT,PRIMARY KEY(worker,rev));
+CREATE TABLE IF NOT EXISTS saved(owner TEXT,oid INTEGER,rev INTEGER,body TEXT,PRIMARY KEY(owner,oid));
+CREATE TABLE IF NOT EXISTS chatkeys(actor TEXT,nonce TEXT,oid INTEGER,body TEXT,PRIMARY KEY(actor,nonce));
+CREATE TABLE IF NOT EXISTS parts(actor TEXT,oid INTEGER,rev INTEGER,nonce TEXT,idx INTEGER,total INTEGER,content BLOB,at INTEGER,PRIMARY KEY(actor,oid,rev,nonce,idx));
+CREATE TABLE IF NOT EXISTS assembled(actor TEXT,oid INTEGER,rev INTEGER,nonce TEXT,file INTEGER REFERENCES media ON DELETE CASCADE,PRIMARY KEY(actor,oid,rev,nonce));
+DROP INDEX IF EXISTS busy;
+CREATE INDEX IF NOT EXISTS slot_lookup ON orders(worker,slot,state);
+CREATE TRIGGER IF NOT EXISTS exclusive_assignment BEFORE INSERT ON terms
+WHEN EXISTS(SELECT 1 FROM orders prior JOIN terms t ON prior.id=t.oid JOIN orders current ON current.id=NEW.oid
+WHERE prior.worker=current.worker AND prior.id<>current.id AND prior.state IN ('待接单','待上门','已到达','服务中','待审核','取消申请')
+AND t.starts<NEW.ends AND t.ends>NEW.starts)
+BEGIN SELECT RAISE(ABORT,'overlap'); END;

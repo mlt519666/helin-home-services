@@ -118,6 +118,7 @@ class Handler(BaseHTTPRequestHandler):
         files = {
             "/": "index.html",
             "/app.js": "app.js",
+            "/advanced.js": "advanced.js",
             "/style.css": "style.css",
             "/room.svg": "room.svg",
         }
@@ -143,7 +144,17 @@ class Handler(BaseHTTPRequestHandler):
             )
             op = unquote(self.path[5:])
             n = int(self.headers.get("Content-Length", 0))
-            check(0 < n <= (71 * 1024**2 if op == "upload" else 16384), "请求过大", 413)
+            check(
+                0
+                < n
+                <= (
+                    71 * 1024**2
+                    if op in ("upload", "cert")
+                    else (750000 if op == "chunk" else 16384)
+                ),
+                "请求过大",
+                413,
+            )
             result = dispatch(
                 op,
                 json.loads(self.rfile.read(n)),
@@ -166,5 +177,5 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     setup()
     ThreadingHTTPServer(
-        ("127.0.0.1", int(os.getenv("PORT", "8775"))), Handler
+        ("127.0.0.1", int(os.getenv("PORT", "8785"))), Handler
     ).serve_forever()

@@ -46,6 +46,11 @@ const form = {
   years: 0,
   budget: 0,
   pet: 0,
+  minutes: 120,
+  week: '12345',
+  until: '',
+  monthly: 0,
+  start: '',
 }
 Page({
   data: {
@@ -84,7 +89,8 @@ Page({
     if (token && this.data.me) this.refresh()
     clearInterval(this.poll)
     this.poll = setInterval(() => {
-      if (token && !this.data.busy && this.data.tab === '订单') this.refresh(true)
+      if (token && !this.data.busy && this.data.tab === '订单')
+        this.data.active ? this.since() : this.refresh(true)
     }, 10000)
   },
   onPullDownRefresh() {
@@ -103,6 +109,7 @@ Page({
       token = session.token
       serial++
       this.draft = null
+      this.proof = null
       this.retryOrder = null
       this.setData({
         me: null,
@@ -168,7 +175,7 @@ Page({
         ...o,
         uploadable:
           (d.me.kind === 'worker' && o.state === '服务中') ||
-          (d.me.kind === 'user' && ['已完成', '售后中', '处理中'].includes(o.state)),
+          (d.me.kind === 'user' && ['已完成', '售后中', '处理中', '已办结'].includes(o.state)),
         time: o.deadline ? new Date(o.deadline * 1000).toLocaleString() : '',
         media: o.media.map((m) => ({ ...m, own: m.owner === d.me.id && m.rev === o.rev })),
       }))
@@ -180,7 +187,15 @@ Page({
         f,
         services: Object.keys(d.fees),
         cities: d.cities.filter((x) => x.live).map((x) => x.name),
-        staff: d.staff.map((w) => ({ ...w, off: w.rest.join('、') })),
+        staff: d.staff.map((w) => ({
+          ...w,
+          off: w.rest.join('、'),
+          shifts: w.shifts.filter((s) =>
+            s.start.startsWith(this.data.payMonth || d.today.slice(0, 7)),
+          ),
+        })),
+        statuses: ['出勤', '请假', '缺勤', '排班'],
+        payMonth: this.data.payMonth || d.today.slice(0, 7),
         income: orders.reduce((v, o) => v + o.cents - o.frozen - o.paid, 0),
         frozen: orders.reduce((v, o) => v + o.frozen, 0),
       })
@@ -202,6 +217,7 @@ Page({
     const k = e.currentTarget.dataset.k
     this.setData({ [k]: e.detail.value })
     if (k === 'address') this.setData({ lat: null, lng: null })
+    if (k === 'payMonth') this.refresh()
     if (k === 'query') this.search()
   },
   tab(e) {
@@ -235,12 +251,15 @@ Page({
     })
     await this.match()
   },
-  async parse() {
+  async parse(event) {
     this.retryOrder = null
     const n = ++serial,
       q = this.data.text
     try {
-      const r = await call('parse', { text: q })
+      const r = await call('parse', {
+        text: q,
+        context: event?.currentTarget?.dataset?.follow ? this.data.f : null,
+      })
       if (n !== serial || q !== this.data.text) return
       this.setData({
         f: {
@@ -253,7 +272,12 @@ Page({
           years: r.years,
           budget: r.budget,
           pet: +r.pet,
-          count: 1,
+          count: r.count,
+          step: r.step,
+          start: r.start,
+          minutes: r.minutes,
+          monthly: r.monthly || 0,
+          until: '',
         },
         note: q,
         analysis: r.missing.length
@@ -268,7 +292,9 @@ Page({
   choose(e) {
     const { k, source } = e.currentTarget.dataset
     let v = source ? this.data[source][+e.detail.value] : e.detail.value
-    if (['budget', 'years', 'count'].includes(k)) v = +v
+    if (['budget', 'years', 'count', 'monthly', 'minutes'].includes(k)) v = +v
+    if (k === 'period') this.setData({ 'f.start': '' })
+    if (k === 'mode') this.setData({ 'f.monthly': 0, 'f.until': '' })
     if (k === 'pet') v = +v
     if (k === 'step') v = v ? 1 : 7
     if (k === 'mode') this.retryOrder = null
@@ -280,6 +306,9 @@ Page({
     this.retryOrder = null
     this.setData({
       'f.mode': '应急',
+      'f.until': '',
+      'f.monthly': 0,
+      'f.start': '',
       'f.count': 1,
       'f.day': this.data.period ? this.data.today : this.data.tomorrow,
       'f.period': this.data.period || '上午',
@@ -290,14 +319,25 @@ Page({
   async match() {
     const n = ++serial,
       f = this.data.f
-    this.setData({ people: [], chosen: null, hint: '请补选服务、日期、时段与用工类型' })
+    this.setData({
+      people: [],
+      alternatives: [],
+      chosen: null,
+      hint: '请补选服务、日期、时段与用工类型',
+    })
     if (!f.service || !f.mode || !f.day || !f.period) return
     this.setData({ hint: '正在查询档期…' })
     try {
-      const list = await call('match', f),
+      const list = await call('match', {
+          ...f,
+          lat: this.data.lat ?? null,
+          lng: this.data.lng ?? null,
+        }),
         people = this.retryOrder ? list.filter((w) => w.id !== this.retryOrder.worker) : list
+      const alternatives = people.length ? [] : await call('alternatives', f)
       if (n === serial)
         this.setData({
+          alternatives,
           people,
           hint: people.length ? '综合距离、经验和评分排序' : '无可约人员，试试其他时间',
         })
@@ -305,13 +345,20 @@ Page({
       if (n === serial) this.setData({ hint: e.message })
     }
   },
+  alternate(e) {
+    const x = this.data.alternatives[e.currentTarget.dataset.i]
+    this.setData({ 'f.day': x.day, 'f.period': x.period, 'f.start': '' })
+    this.match()
+  },
   select(e) {
     this.setData({ chosen: this.data.people[e.currentTarget.dataset.i] })
   },
   locate() {
     wx.chooseLocation({
-      success: (p) =>
-        this.setData({ address: p.address + p.name, lat: p.latitude, lng: p.longitude }),
+      success: (p) => {
+        this.setData({ address: p.address + p.name, lat: p.latitude, lng: p.longitude })
+        this.match()
+      },
       fail: () => ok('可手动填写地址'),
     })
   },
@@ -323,11 +370,12 @@ Page({
       parent: this.retryOrder?.id,
       worker: w.id,
       fee: w.fee,
+      quote: w.windows,
       address,
       contact,
       note,
-      lat: lat || null,
-      lng: lng || null,
+      lat: lat ?? null,
+      lng: lng ?? null,
     }
     const key = JSON.stringify(d)
     if (this.draft?.key !== key) this.draft = { key, nonce: Date.now() + '-' + Math.random() }
@@ -341,9 +389,9 @@ Page({
           f.day +
           f.period +
           ' · ' +
-          f.count +
+          w.times.length +
           '次 ¥' +
-          (w.fee * f.count) / 100 +
+          (w.fee * w.times.length) / 100 +
           '，接单前可取消',
       ))
     )
@@ -353,6 +401,7 @@ Page({
       await call('book', { ...d, key: this.draft.nonce })
       this.retryOrder = null
       this.draft = null
+      this.proof = null
       this.setData({ tab: '订单', chosen: null })
       await this.refresh()
       ok('预约成功')
@@ -362,9 +411,24 @@ Page({
       this.setData({ busy: false })
     }
   },
+  async since() {
+    const o = this.data.active,
+      t = token
+    if (!o) return
+    const after = o.msgs.length ? o.msgs[o.msgs.length - 1].id : 0
+    try {
+      const r = await call('since', { id: o.id, after })
+      if (t !== token || o !== this.data.active || this.data.busy) return
+      if (o.rev !== r.rev) return this.refresh(true)
+      if (r.messages.length) {
+        this.setData({ 'active.msgs': o.msgs.concat(r.messages) })
+        await call('read', { id: o.id, last: r.messages[r.messages.length - 1].id })
+      }
+    } catch {}
+  },
   async open(e) {
     const o = this.data.orders.find((x) => x.id === +e.currentTarget.dataset.id)
-    this.setData({ active: o || null, body: '' })
+    this.setData({ active: o || null, body: o?.draft || '', category: '', request: '' })
     if (o && o.msgs.length) {
       try {
         await call('read', { id: o.id, last: o.msgs[o.msgs.length - 1].id })
@@ -392,7 +456,15 @@ Page({
     const { op, id } = e.currentTarget.dataset,
       o = this.data.active
     if (op !== 'chat' && !(await confirm(op, '确认操作订单 #' + o.id + '？'))) return
-    return this.save(op, { id: o.id, rev: o.rev, body: this.data.body, file: id })
+    return this.save(op, {
+      id: o.id,
+      rev: o.rev,
+      body: this.data.body,
+      file: id,
+      category: this.data.category || '服务质量',
+      request: this.data.request || '协商处理',
+      key: Date.now() + '-' + Math.random(),
+    })
   },
   nav() {
     const o = this.data.active
@@ -410,6 +482,41 @@ Page({
         success: () => ok('已复制地址，可粘贴至地图'),
       })
   },
+  async parts(file, o) {
+    const fs = wx.getFileSystemManager(),
+      total = Math.ceil(file.size / 524288)
+    this.setData({ busy: true, progress: 0 })
+    try {
+      const key = await new Promise((resolve, reject) =>
+        fs.getFileInfo({
+          filePath: file.tempFilePath,
+          digestAlgorithm: 'sha1',
+          success: (r) => resolve(r.digest),
+          fail: reject,
+        }),
+      )
+      for (let index = 0; index < total; index++) {
+        const base64 = await new Promise((resolve, reject) =>
+          fs.readFile({
+            filePath: file.tempFilePath,
+            encoding: 'base64',
+            position: index * 524288,
+            length: Math.min(524288, file.size - index * 524288),
+            success: (r) => resolve(r.data),
+            fail: reject,
+          }),
+        )
+        const r = await call('chunk', { id: o.id, rev: o.rev, key, index, total, base64 })
+        this.setData({ progress: Math.round((100 * (index + 1)) / total) })
+        if (r.complete) break
+      }
+      await this.refresh()
+    } catch (e) {
+      err(e)
+    } finally {
+      this.setData({ busy: false, progress: 0 })
+    }
+  },
   upload() {
     const o = this.data.active
     wx.chooseMedia({
@@ -418,6 +525,7 @@ Page({
       success: (r) => {
         const file = r.tempFiles[0]
         if (file.size > 52428800) return ok('附件超过上限')
+        if (file.size > 524288) return this.parts(file, o)
         wx.getFileSystemManager().readFile({
           filePath: file.tempFilePath,
           encoding: 'base64',
@@ -446,6 +554,80 @@ Page({
       err(e)
     }
   },
+  async work(e) {
+    const { op, id } = e.currentTarget.dataset,
+      w = this.data.staff.find((w) => w.id === +id)
+    if (op === 'precheck') return this.save(op, { worker: w.id, rev: w.rev })
+    if (op === 'proof') {
+      try {
+        const x = await call(op, { worker: w.id }),
+          path = wx.env.USER_DATA_PATH + '/proof.' + x.mime.split('/')[1]
+        wx.getFileSystemManager().writeFileSync(path, x.base64, 'base64')
+        wx.previewImage({
+          urls: [path],
+          complete: () => {
+            try {
+              wx.getFileSystemManager().unlinkSync(path)
+            } catch {}
+          },
+        })
+      } catch (e) {
+        err(e)
+      }
+      return
+    }
+    if (op === 'plan') {
+      const d = this.data
+      if (!(await confirm('生成排班', '将按合同重建未确认的班次'))) return
+      return this.save(op, {
+        worker: w.id,
+        rev: w.contract.rev || 0,
+        first: d.first || d.today,
+        last: d.last || d.tomorrow,
+        starts: d.starts || '09:00',
+        ends: d.ends || '18:00',
+        week: d.week || '12345',
+        salary: Math.round(+d.salary * 100),
+        trial: +d.trial || 0,
+        trialRate: +d.trialRate || 100,
+        overtime: Math.round(+d.overtime * 100) || 0,
+      })
+    }
+    if (op === 'wages')
+      return this.save(op, {
+        worker: w.id,
+        month: this.data.payMonth || this.data.today.slice(0, 7),
+        state: '草稿',
+        rev: 0,
+      })
+    const s = w.shifts.find((s) => s.id === +e.currentTarget.dataset.shift)
+    const status = ['出勤', '请假', '缺勤', '排班'][+e.detail.value]
+    if (await confirm('考勤登记', s.start + ' ' + status))
+      return this.save('attendance', {
+        id: s.id,
+        rev: s.rev,
+        status,
+        extra: +this.data.extra || 0,
+        ...(this.data.actual ? { actual: +this.data.actual } : {}),
+      })
+  },
+  certPhoto() {
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      success: (r) =>
+        wx.getFileSystemManager().readFile({
+          filePath: r.tempFiles[0].tempFilePath,
+          encoding: 'base64',
+          success: (v) => {
+            this.proof = v.data
+            ok('已选择凭证')
+          },
+          fail: err,
+        }),
+      fail: err,
+    })
+  },
   manage(e) {
     const { op, id, on } = e.currentTarget.dataset,
       d = this.data
@@ -457,7 +639,8 @@ Page({
         kind: d.kind,
         city: d.city || d.cities[0],
       })
-    if (op === 'cert') return this.save(op, { cert: d.cert, expires: d.expires })
+    if (op === 'cert')
+      return this.save(op, { cert: d.cert, expires: d.expires, base64: this.proof || '' })
     if (op === 'rest')
       return this.save(op, {
         worker: +id,

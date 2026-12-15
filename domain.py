@@ -5,7 +5,7 @@ from pathlib import Path
 from intelligence import extract, rank
 
 ROOT = Path(__file__).resolve().parent
-DB = os.getenv("DEMO_DB", str(ROOT / "helin-v2.db"))
+DB = os.getenv("DEMO_DB", str(ROOT / "helin-v3.db"))
 DEMO = os.getenv("HELIN_DEMO", "1") == "1"
 PERIODS = ["上午", "下午", "晚上"]
 BUSY = "('待接单','待上门','已到达','服务中','待审核','取消申请')"
@@ -69,6 +69,9 @@ def setup():
             )
             sql += "INSERT OR IGNORE INTO accounts(id,name,kind,team) VALUES('admin','平台管理','admin','');"
         c.executescript(sql)
+        import scheduling
+
+        scheduling.migrate(c)
         if not DEMO and os.getenv("HELIN_ADMIN"):
             check(len(os.environ["HELIN_ADMIN"]) >= 24, "管理密钥至少 24 位")
             c.execute(
@@ -145,7 +148,7 @@ def allowed(a, o):
     )
 
 
-JOIN = "SELECT o.*,w.name,w.team FROM orders o JOIN workers w ON w.id=o.worker "
+JOIN = "SELECT o.*,w.name,coalesce(t.team,w.team) team FROM orders o JOIN workers w ON w.id=o.worker LEFT JOIN terms t ON t.oid=o.id "
 
 
 def order(c, a, i):
@@ -160,14 +163,46 @@ def slots(d):
     check(p in PERIODS and d.get("mode") in ("应急", "长期"), "请选时段与用工类型")
     n = number(d.get("count", 1), 1, 31 if d["mode"] == "长期" else 1)
     step = d.get("step", 7)
-    check(step in (1, 7))
+    check(type(step) == int and step in (1, 7))
     check(first >= day() and first <= day() + timedelta(days=365), "预约日期无效")
     check(first != day() or local().hour < [12, 18, 22][PERIODS.index(p)], "该时段已过")
+    if d.get("until") and d["mode"] == "长期":
+        end = date.fromisoformat(string(d["until"], 10))
+        week = string(d.get("week"), 7)
+        check(
+            set(week) <= set("1234567") and 0 <= (end - first).days <= 365,
+            "请检查周几与截止日",
+        )
+        result = [
+            dt.isoformat() + p
+            for dt in (first + timedelta(days=j) for j in range((end - first).days + 1))
+            if str(dt.isoweekday()) in week
+        ]
+        check(0 < len(result) <= 180, "请选择 1 到 180 个班次")
+        return result
     return [(first + timedelta(days=i * step)).isoformat() + p for i in range(n)]
 
 
 def matches(c, d):
+    import scheduling as sch
+
     times = slots(d)
+    windows = [
+        sch.interval(t, d.get("start", ""), d.get("minutes", 120)) for t in times
+    ]
+    if not d.get("start") and windows[0][0] < local().isoformat()[:16]:
+        soon = local() + timedelta(minutes=1)
+        check(soon.hour < [12, 18, 22][PERIODS.index(d["period"])], "请改选下一时段")
+        windows[0] = sch.interval(
+            times[0], soon.strftime("%H:%M"), d.get("minutes", 120)
+        )
+    if d.get("start"):
+        hh = int(d["start"][:2])
+        check(
+            d["period"] == ("上午" if hh < 12 else "下午" if hh < 18 else "晚上"),
+            "具体时间与时段不符",
+        )
+        check(windows[0][0] >= local().isoformat()[:16], "开始时间已过")
     cfg = get(c, "SELECT * FROM settings")
     city = string(d.get("city"))
     check(
@@ -180,6 +215,15 @@ def matches(c, d):
     check(service, "服务未上架")
     years = number(d.get("years", 0), 0, 80)
     limit = number(d.get("budget", 0), 0, 999999) * 100
+    offer = sch.quote(c, d, service)
+    check(offer["fee"] > 0, "报价配置有误")
+    if d.get("monthly"):
+        monthly = number(d["monthly"], 1, 999999) * 100
+        if any(
+            sum(t.startswith(m) for t in times) * offer["fee"] > monthly
+            for m in {t[:7] for t in times}
+        ):
+            return []
     res = []
     for w in many(
         c,
@@ -189,28 +233,24 @@ def matches(c, d):
         if (
             service["name"] not in w["skills"].split(",")
             or w["years"] < years
+            or not sch.distance(c, w, d)
             or w["km"] > cfg["radius"]
         ):
             continue
-        if limit and service["fee"] > limit or d.get("pet") and not w["pet"]:
+        if limit and offer["fee"] > limit or d.get("pet") and not w["pet"]:
             continue
         if w["kind"] != d["mode"] and not (
             w["kind"] == "长期" and w["consent"] and cfg["bridge"]
         ):
             continue
-        if w["expires"] < times[-1][:10]:
+        if w["expires"] < windows[-1][1][:10]:
             continue
-        occupied = {
-            r[0]
-            for r in c.execute(
-                f"SELECT slot FROM orders WHERE worker=? AND state IN {BUSY} UNION SELECT slot FROM rest WHERE worker=?",
-                (w["id"], w["id"]),
-            )
-        }
-        if occupied.intersection(times):
+        if not sch.available(c, w["id"], windows):
             continue
         w.pop("cert")
-        res.append(w | rank(w) | dict(fee=service["fee"], times=times))
+        score = rank(w)
+        score["reason"] += " · " + w["distanceSource"]
+        res.append(w | score | offer | dict(times=times, windows=windows))
     return sorted(res, key=lambda x: (-x["score"], x["id"]))
 
 
@@ -251,6 +291,8 @@ def book(c, a, d):
         )
         check(len(chain(c, parent)) < 3, "已达三次邀请，请联系平台")
     w = next((w for w in matches(c, d) if w["id"] == d.get("worker")), None)
+    if d.get("quote") is not None:
+        check(w and d.get("quote") == w["windows"], "班次变化，请重新确认", 409)
     check(w and w["fee"] == d.get("fee"), "档期、资格或价格变化，请重新匹配", 409)
     addr = string(d.get("address"), 150)
     contact = string(d.get("contact"), 60)
@@ -269,7 +311,8 @@ def book(c, a, d):
             )
         )
     ids = []
-    for t in w["times"]:
+    rates = get(c, "SELECT * FROM policy WHERE team=?", w["team"])
+    for t, window in zip(w["times"], w["windows"]):
         i = c.execute(
             "INSERT INTO orders(client,worker,service,mode,city,area,slot,fee,state,contact,address,note,created,deadline,lat,lng) VALUES(?,?,?,?,?,?,?,?,'待接单',?,?,?,?,?,?,?)",
             (
@@ -294,6 +337,19 @@ def book(c, a, d):
             "INSERT INTO prefs VALUES(?,?,?,?)",
             (i, d.get("years", 0), d.get("budget", 0), int(bool(d.get("pet")))),
         )
+        c.execute(
+            "INSERT INTO terms VALUES(?,?,?,?,?,?,?,?,?)",
+            (
+                i,
+                w["team"],
+                rates.get("agency", 0),
+                rates.get("platform", 0),
+                *window,
+                w["base"],
+                w["extra"],
+                w["discount"],
+            ),
+        )
         if parent:
             c.execute("INSERT INTO reallocations VALUES(?,?)", (parent, i))
             message(c, parent, "系统", "已改派至 #" + str(i))
@@ -308,7 +364,12 @@ def book(c, a, d):
 
 
 OPS = {
-    "user": {"待接单": ["取消"], "待上门": ["申请取消"], "已完成": ["申诉"]},
+    "user": {
+        "待接单": ["取消"],
+        "待上门": ["申请取消"],
+        "已完成": ["申诉"],
+        "已办结": ["复议"],
+    },
     "worker": {
         "待接单": ["接单", "拒单"],
         "待上门": ["到达"],
@@ -336,6 +397,7 @@ AFTER = dict(
     退回="服务中",
     通过="已完成",
     申诉="售后中",
+    复议="售后中",
     受理="处理中",
     办结="已办结",
 )
@@ -359,9 +421,17 @@ def change(c, a, op, d):
     body = string(
         d.get("body", ""),
         300,
-        op in ("chat", "退回", "申诉", "办结", "申请取消", "驳回取消", "完工"),
+        op in ("chat", "退回", "复议", "申诉", "办结", "申请取消", "驳回取消", "完工"),
     )
     if op == "chat":
+        if d.get("key"):
+            key = string(d["key"])
+            old = get(c, "SELECT * FROM chatkeys WHERE actor=? AND nonce=?", actor, key)
+            if old:
+                check(old["oid"] == i and old["body"] == body, "消息键冲突", 409)
+                return {}
+            c.execute("INSERT INTO chatkeys VALUES(?,?,?,?)", (actor, key, i, body))
+        c.execute("DELETE FROM saved WHERE owner=? AND oid=?", (actor, i))
         message(c, i, actor, body)
         return {}
     check(op in AFTER)
@@ -384,18 +454,12 @@ def change(c, a, op, d):
         )
     if op == "通过":
         c.execute("INSERT INTO ledger VALUES(NULL,?,'收入',?,?)", (i, o["fee"], now()))
-    if op == "申诉":
-        c.execute("INSERT INTO claims(oid,reason) VALUES(?,?)", (i, body))
+    import accounting
+
+    if op in ("申诉", "复议"):
+        accounting.open_case(c, a, o, d, body)
     if op == "办结":
-        refund = number(d.get("refund", 0), 0, o["fee"])
-        c.execute(
-            "UPDATE claims SET decision=?,refund=? WHERE oid=?", (body, refund, i)
-        )
-        if refund:
-            c.execute(
-                "INSERT INTO ledger VALUES(NULL,?,'冲正',?,?)", (i, -refund, now())
-            )
-        body += f" · 冲正 ¥{refund / 100:.2f}"
+        return accounting.decide(c, a, o, d, body)
     c.execute("UPDATE orders SET state=?,rev=rev+1 WHERE id=?", (AFTER[op], i))
     message(c, i, actor, "【" + op + "】" + body)
     log(c, actor, op, i)

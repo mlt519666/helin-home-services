@@ -1,5 +1,5 @@
 from domain import *
-import base64
+import base64, extensions, accounting
 
 
 def view(c, a):
@@ -41,6 +41,7 @@ def view(c, a):
         o["cents"] = sum(x["cents"] for x in o["ledger"])
         o["frozen"] = o["cents"] if o["state"] in ("售后中", "处理中") else 0
         o["claim"] = get(c, "SELECT * FROM claims WHERE oid=?", i)
+        accounting.enrich(c, a, o)
         orders.append(o)
     services = many(c, "SELECT * FROM services")
     admin = a["kind"] == "admin"
@@ -80,6 +81,13 @@ def manage(c, a, op, d):
         check(w, "无员工管理权限", 403)
         return w
 
+    before = {}
+    if op == "settings":
+        before = get(c, "SELECT * FROM settings")
+    if op == "city":
+        before = get(c, "SELECT * FROM cities WHERE name=?", d.get("name"))
+    if op == "price":
+        before = get(c, "SELECT * FROM services WHERE name=?", d.get("name"))
     if op == "invite":
         check(k in ("lead", "admin"), "无权限", 403)
         name = string(d.get("name"), 20)
@@ -134,6 +142,20 @@ def manage(c, a, op, d):
     elif op == "rest":
         w = target()
         slot = slots(d | dict(count=1, mode="应急"))[0]
+        if flag():
+            lo, hi = {
+                "上午": ("00:00", "12:00"),
+                "下午": ("12:00", "18:00"),
+                "晚上": ("18:00", "24:00"),
+            }[slot[10:]]
+            check(
+                not any(
+                    r["starts"] < slot[:10] + "T" + hi
+                    and r["ends"] > slot[:10] + "T" + lo
+                    for r in extensions.sch.active(c, w["id"])
+                ),
+                "存在跨时段订单",
+            )
         check(
             not get(
                 c,
@@ -157,10 +179,34 @@ def manage(c, a, op, d):
             "UPDATE workers SET cert=?,expires=?,verified=0,review='待审核',rev=rev+1 WHERE id=?",
             (string(d.get("cert"), 200), until.isoformat(), actor),
         )
+        if d.get("base64"):
+            raw = base64.b64decode(d["base64"], validate=True)
+            mime = (
+                "image/png"
+                if raw.startswith(bytes.fromhex("89504e470d0a1a0a"))
+                else "image/jpeg"
+                if raw.startswith(bytes.fromhex("ffd8ff"))
+                else ""
+            )
+            check(mime and len(raw) <= 5 * 1024**2, "资质仅支持5MB内PNG/JPG")
+            c.execute(
+                "INSERT INTO certificates SELECT id,rev,?,?,NULL FROM workers WHERE id=?",
+                (raw, mime, actor),
+            )
     elif op == "verify":
         check(admin, "无权限", 403)
         w = target()
         check(w["rev"] == d.get("rev") and w["review"] == "待审核", "资质已变化", 409)
+        check(
+            not flag()
+            or not get(
+                c,
+                "SELECT rev FROM certificates WHERE worker=? AND rev=? AND checkby IS NULL",
+                w["id"],
+                w["rev"],
+            ),
+            "机构尚未初审",
+        )
         check(not flag() or w["expires"] >= day().isoformat(), "资质过期")
         c.execute(
             "UPDATE workers SET verified=?,review=?,rev=rev+1 WHERE id=?",
@@ -178,7 +224,7 @@ def manage(c, a, op, d):
             check(
                 not get(
                     c,
-                    f"SELECT id FROM orders WHERE (CAST(worker AS TEXT)=? OR client=?) AND (state IN {BUSY} OR state IN ('售后中','处理中'))",
+                    f"SELECT id FROM orders WHERE (CAST(worker AS TEXT)=? OR client=?) AND (state IN {BUSY} OR state IN ('售后中','处理中','退款中'))",
                     ident,
                     ident,
                 ),
@@ -221,6 +267,8 @@ def manage(c, a, op, d):
         )
     else:
         raise Reject("未知操作")
+    if before:
+        log(c, actor, op + "·变更前", before)
     log(
         c,
         actor,
@@ -260,7 +308,7 @@ def media(c, a, op, d):
         a["kind"] == "worker"
         and o["state"] == "服务中"
         or a["kind"] == "user"
-        and o["state"] in ("已完成", "售后中", "处理中"),
+        and o["state"] in ("已完成", "售后中", "处理中", "已办结"),
         "当前不可上传",
         403,
     )
@@ -273,16 +321,15 @@ def media(c, a, op, d):
             ).rowcount
         )
         return {}
-    raw = base64.b64decode(d.get("base64", ""), validate=True)
-    mime = (
-        "image/png"
-        if raw.startswith(b"\x89PNG\r\n\x1a\n")
-        else "image/jpeg"
-        if raw.startswith(b"\xff\xd8\xff")
-        else "video/mp4"
-        if raw[4:8] == b"ftyp"
-        else ""
-    )
+    import attachments
+
+    if op == "chunk":
+        raw = attachments.part(c, a, o, d)
+        if isinstance(raw, dict):
+            return raw
+    else:
+        raw = base64.b64decode(d.get("base64", ""), validate=True)
+    mime = attachments.inspect(raw)
     check(
         mime and 0 < len(raw) <= (50 if mime == "video/mp4" else 10) * 1024**2,
         "仅支持 PNG、JPG（10 MB）、MP4（50 MB）",
@@ -298,12 +345,24 @@ def media(c, a, op, d):
         "INSERT INTO media VALUES(NULL,?,?,?,?,?,?)",
         (o["id"], a["id"], mime, raw, o["rev"], now()),
     ).lastrowid
-    return dict(id=i)
+    if op == "chunk":
+        attachments.finish(c, a, o, d, i)
+    return dict(id=i, complete=True)
 
 
 def run(c, a, op, d):
+    if op == "since":
+        o = order(c, a, d.get("id"))
+        last = number(d.get("after", 0), 0, 10**12)
+        rows = many(
+            c,
+            "SELECT m.id,m.author,coalesce(a.name,'系统') sender,m.body,m.at FROM messages m LEFT JOIN accounts a ON a.id=m.author WHERE m.oid=? AND m.id>? ORDER BY m.id LIMIT 100",
+            o["id"],
+            last,
+        )
+        return dict(messages=rows, rev=o["rev"])
     if op == "view":
-        return view(c, a)
+        return extensions.enrich_view(c, a, view(c, a))
     if op in ("support", "resolve", "payout"):
         o = order(c, a, d.get("id"))
         i = o["id"]
@@ -326,9 +385,9 @@ def run(c, a, op, d):
                 note = "人工协调结果：" + string(d.get("body"), 300)
             else:
                 check(o["state"] in ("已完成", "已办结"), "当前不可结算")
-                cents = get(c, "SELECT sum(cents) cents FROM ledger WHERE oid=?", i)[
-                    "cents"
-                ]
+                b = accounting.balance(c, i)
+                check(not b["workerRev"], "已登记结算", 409)
+                cents = b["worker"]
                 check(cents == d.get("cents") and cents > 0, "结算额变化")
                 check(
                     not get(c, "SELECT oid FROM payouts WHERE oid=?", i),
@@ -342,13 +401,45 @@ def run(c, a, op, d):
         message(c, i, a["id"], note)
         log(c, a["id"], op, i)
         return {}
-    if op == "parse":
-        return extract(string(d.get("text"), 180), day())
+    if op in (
+        "plan",
+        "wages",
+        "attendance",
+        "preview",
+        "settle",
+        "policy",
+        "callback",
+        "zone",
+        "catalog",
+        "parse",
+        "draft",
+        "proof",
+        "precheck",
+        "transfer",
+    ):
+        return extensions.extra(c, a, op, d)
+    if op == "alternatives":
+        choices = []
+        first = date.fromisoformat(string(d.get("day"), 10))
+        for step in range(4):
+            for p in PERIODS:
+                dt = (first + timedelta(days=step)).isoformat()
+                if p == d.get("period") and not step:
+                    continue
+                try:
+                    count = len(matches(c, d | dict(day=dt, period=p, start="")))
+                except Reject:
+                    continue
+                if count:
+                    choices.append(dict(day=dt, period=p, count=count))
+                if len(choices) >= 3:
+                    return choices
+        return choices
     if op == "match":
         return matches(c, d)
     if op == "book":
         return book(c, a, d)
-    if op in ("file", "upload", "deleteFile"):
+    if op in ("file", "upload", "chunk", "deleteFile"):
         return media(c, a, op, d)
     if op in AFTER or op in ("chat", "read"):
         return change(c, a, op, d)

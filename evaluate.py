@@ -1,7 +1,7 @@
 """100 条合成模板回归，非盲测。"""
 
 from datetime import date
-from intelligence import extract
+from intelligence import understand as extract
 
 TODAY = date(2026, 12, 15)
 cases = []

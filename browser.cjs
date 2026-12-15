@@ -58,6 +58,21 @@ const { chromium } = require('playwright-core')
     await p.setViewportSize({ width: 1440, height: 940 })
     await role('admin')
     await shot('overview')
+    for (const [name, file] of [
+      ['排班薪资', 'roster'],
+      ['分佣明细', 'commission'],
+      ['退款中心', 'returns'],
+    ]) {
+      await click(name)
+      await p.waitForFunction(() => !busy)
+      await shot(file)
+      if (file === 'roster') {
+        await click('工资试算')
+        await p.waitForSelector('dialog[open]')
+        await shot('salary')
+        await click('关闭')
+      }
+    }
     for (const [tab, file] of [
       ['员工资质', 'staff'],
       ['城市服务', 'cities'],
@@ -95,11 +110,50 @@ const { chromium } = require('playwright-core')
     await p.fill('dialog input[name=refund]', '10')
     await click('确认办结', dlg)
     await p.waitForFunction(() => !busy)
+    await click('退款中心')
+    await p.waitForFunction(() => !busy)
+    await shot('refund-history')
     await click('收入对账')
     await shot('finance')
     await p.getByText('冲正', { exact: true }).first().waitFor()
     await click('操作日志')
     await shot('audit')
+    const ready = () => p.waitForFunction(() => !busy)
+    await click('退款中心')
+    await ready()
+    await click('成功回执')
+    await click('确认', dlg)
+    await ready()
+    await p.waitForFunction(() => data.orders.find((x) => x.id === 1).returns[0].state === '已退款')
+    await click('分佣明细')
+    await ready()
+    await click('调整费率')
+    await dlg.locator('[name=agency]').fill('1350')
+    await click('确认', dlg)
+    await ready()
+    await p.waitForFunction(() => data.policy.some((x) => x.agency === 1350))
+    await click('排班薪资')
+    await ready()
+    await p.locator('button.shift.scheduled').first().click()
+    await dlg.locator('[name=actual]').fill('420')
+    await click('确认', dlg)
+    await ready()
+    await p.waitForFunction(() => data.staff.find((x) => x.id === 4).shifts[0].actual === 420)
+    await role('user')
+    await p.fill('.search input', '下周二下午三点临时打扫卫生，两小时，预算两百元')
+    await click('AI 解析')
+    await ready()
+    await p.fill('.search input', '改到后天上午十点，有猫')
+    await click('补充上一轮条件')
+    await ready()
+    await p.waitForFunction(
+      () =>
+        form.start === '10:00' &&
+        form.pet === 1 &&
+        form.budget === 200 &&
+        form.service === '日常保洁',
+    )
+    await shot('ai-dialogue')
     if (errors.length) throw errors[0]
     console.log('PASS')
   } catch (e) {

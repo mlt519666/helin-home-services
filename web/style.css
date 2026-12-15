@@ -735,3 +735,85 @@ dialog section {
     padding-bottom: 6px;
   }
 }
+.calendar,
+.gridform {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.gridform {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.calendar b {
+  text-align: center;
+  font-size: 13px;
+  color: #68817a;
+}
+.shift {
+  border: 1px solid #e3ebe5;
+  text-align: left;
+  padding: 9px;
+  background: #f0f3ef;
+  min-height: 91px;
+}
+.shift.scheduled {
+  background: white;
+  color: #1c5548;
+}
+.shift small,
+.shift strong {
+  display: block;
+  font-size: 12px;
+}
+.shift strong {
+  font-size: 17px;
+}
+.shift .tag {
+  margin: 3px 0;
+}
+.prefs {
+  padding: 12px 0 4px;
+  font-size: 13px;
+  color: #266957;
+  cursor: pointer;
+}
+.roster {
+  margin: 8px 0 16px;
+}
+.metrics button:disabled {
+  cursor: auto;
+  color: #285849;
+}
+.metrics button:disabled:last-child {
+  color: white;
+}
+.gridform label {
+  min-width: 0;
+}
+.gridform input {
+  min-width: 0;
+  width: 100%;
+}
+aside button {
+  padding: 10px 15px;
+}
+@media (max-width: 750px) {
+  .calendar {
+    gap: 3px;
+  }
+  .shift {
+    padding: 3px;
+    min-height: 64px;
+  }
+  .shift small {
+    font-size: 10px;
+    overflow-wrap: anywhere;
+  }
+  .shift .tag {
+    font-size: 10px;
+    padding: 2px;
+  }
+  .shift strong {
+    font-size: 14px;
+  }
+}
