@@ -10,6 +10,7 @@
  <view class="pw"><input password="{{!visible}}" maxlength="128" placeholder="密码至少 6 位" data-k="password" value="{{password}}" bindinput="input"/><text bindtap="reveal">{{visible?'隐藏':'显示'}}密码</text></view>
  <input wx:if="{{signup}}" password placeholder="邀请码（普通顾客可留空）" data-k="secret" bindinput="input"/>
  <view>记住此设备，最长 30 天 <switch checked="{{remember}}" bindchange="rememberDevice"/></view>
+ <button wx:if="{{wxEnabled}}" bindtap="wechatLogin">微信快捷登录（已绑定）</button>
  <button bindtap="signIn" loading="{{busy}}">{{signup?'注册并登录':'登录'}}</button>
  <button class="soft" bindtap="toggleAuth">{{signup?'已有账号，返回登录':'注册新账号'}}</button>
 </view>
@@ -63,10 +64,19 @@
  <input placeholder="具体上门地址" data-k="address" value="{{address}}" bindinput="input"/>
  <button class="soft" bindtap="locate">地图选点</button>
  <input placeholder="备注" value="{{note}}" data-k="note" bindinput="input"/>
+ <button wx:if="{{f.mode==='应急'}}" class="warn" bindtap="book" data-rush="1">改为附近多人呼叫 · 首位抢单</button>
  <button bindtap="book" loading="{{busy}}">确认预约 ¥{{chosen.fee*chosen.times.length/100}}</button>
  </block></view>
  </block>
- <block wx:if="{{tab==='订单'||tab==='收入'}}">
+ <block wx:if="{{tab==='应急大厅'}}">
+ <view wx:if="{{!calls.length}}" class="card">暂无呼叫</view>
+ <view class="card" wx:for="{{calls}}" wx:key="id"><view class="name">#{{item.id}} {{item.service}} · {{item.state}} · ¥{{item.fee/100}}</view>
+ <view>{{item.city}}{{item.area}} · {{item.day}}{{item.period}} {{item.start}} · {{item.minutes}} 分钟</view>
+ <block wx:if="{{item.state==='呼叫中'}}"><view>已邀请 {{item.count}} 人 · 截止 {{item.end}}</view>
+ <block wx:if="{{me.kind==='worker'}}"><button data-id="{{item.id}}" data-op="claim" bindtap="rushAction">立即抢单</button><button class="soft" data-id="{{item.id}}" data-op="decline" bindtap="rushAction">不接此单</button></block>
+ <button wx:else data-id="{{item.id}}" data-op="withdraw" bindtap="rushAction">撤回呼叫</button></block>
+ <view wx:if="{{item.oid}}">请到订单查看 #{{item.oid}}</view></view></block>
+ <block wx:if="{{tab==='订单'||tab==='收入'||tab==='消息'}}">
  <view class="card" wx:if="{{tab==='收入' && me.kind==='worker' && !active}}">
  <picker mode="date" fields="month" data-k="payMonth" bindchange="input">{{payMonth}} · 排班日历 ▾</picker>
  <view class="monthGrid"><view wx:for="{{['一','二','三','四','五','六','日']}}" wx:key="*this">{{item}}</view>
@@ -78,19 +88,19 @@
  <button wx:if="{{me.kind==='worker'}}" data-op="switch" data-on="{{staff[0].online?0:1}}" bindtap="manage">{{staff[0].online?'暂停接单':'开启接单'}}</button>
  <block wx:if="{{!active}}">
  <input bindinput="input" value="{{query}}" data-k="query" placeholder="查询订单号、姓名、日期或状态"/>
- <view class="card" wx:for="{{shown}}" wx:key="id" bindtap="open" data-id="{{item.id}}">
+ <view class="card" wx:for="{{tab==='消息'?inbox:shown}}" wx:key="id" bindtap="open" data-id="{{item.id}}">
  <view class="name">#{{item.id}} {{item.service}} · {{item.state}}</view>
- <text>{{item.slot}} · {{item.name}} · {{item.team}}</text>
+ <view wx:if="{{tab==='消息'}}">{{item.lastMessage.sender}} · {{item.lastMessage.body}}</view><text>{{item.slot}} · {{item.name}} · {{item.team}}</text>
  <view wx:if="{{tab==='收入' && me.kind==='lead'}}">机构佣金 ¥{{item.split.agency/100}} · 待结 ¥{{item.split.agencyDue/100}}</view>
  <view wx:if="{{tab==='收入'}}">记账 ¥{{item.cents/100}}　冻结 ¥{{item.frozen/100}}</view>
  <view wx:else>¥{{item.fee/100}}　{{item.unread}} 条未读　查看详情 ›</view>
  </view>
- <view wx:if="{{!shown.length}}" class="card">暂无记录</view>
+ <view wx:if="{{tab==='消息'?!inbox.length:!shown.length}}" class="card">暂无记录</view>
  </block>
  <view wx:else class="card">
- <text bindtap="open">‹ 返回列表</text>
+ <text bindtap="open">‹ 返回列表</text><button wx:if="{{template}}" bindtap="subscribe">订阅下一次订单状态变化（24小时内）</button>
  <view class="name">#{{active.id}} {{active.service}} · {{active.state}}</view>
- <view>{{active.slot}} · ¥{{active.fee/100}} · {{active.name}}</view>
+ <view wx:if="{{active.collection.ref}}">线下已登记 ¥{{active.collection.amount/100}}</view><view>{{active.slot}} · ¥{{active.fee/100}} · {{active.name}}</view>
  <view>{{active.city}}{{active.area}}{{active.address||''}} {{active.contact||''}}</view>
  <text>{{active.note}}</text><view>{{active.arrangement.starts}} 至 {{active.arrangement.ends}}</view>
  <view wx:for="{{active.cases}}" wx:key="id">#{{item.id}} {{item.category}} · {{item.request}} · {{item.decision||'处理中'}} {{item.reason}}</view>
@@ -114,7 +124,8 @@
  </view>
  <progress wx:if="{{progress}}" percent="{{progress}}" show-info="true"/><button wx:if="{{active.uploadable}}" class="soft" bindtap="upload" loading="{{busy}}">上传照片或视频</button>
  <view class="name">消息与进度</view>
- <view class="msg" wx:for="{{active.msgs}}" wx:key="id"><text>{{item.sender}}</text><view>{{item.body}}</view></view>
+ <view class="msg" wx:for="{{active.msgs}}" wx:key="id"><text>{{item.sender}}</text><view>{{item.body}}</view><button wx:if="{{item.picture}}" bindtap="preview" data-mid="{{item.id}}">查看图片</button></view>
+ <button bindtap="sendPicture" class="soft">发送会话图片</button>
  <textarea value="{{body}}" bindinput="input" data-k="body" maxlength="300" placeholder="输入消息或本次操作说明"/>
  <button class="soft" data-op="draft" bindtap="action">保存草稿</button><button class="soft" data-op="chat" bindtap="action">发送消息</button>
  <button wx:for="{{active.ops}}" wx:key="*this" data-op="{{item}}" bindtap="action" disabled="{{busy}}">{{item}}</button>

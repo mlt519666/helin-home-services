@@ -1,0 +1,22 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile.private
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:size=64m"]
+    ports: ["127.0.0.1:8895:8795"]
+    volumes: ["helin_data:/data"]
+    environment:
+      HELIN_ORIGIN: ${HELIN_ORIGIN:?set HTTPS origin}
+      HELIN_ADMIN: ${HELIN_ADMIN:-}
+      WX_APPID: ${WX_APPID:-}
+      WX_SECRET: ${WX_SECRET:-}
+      WX_TEMPLATE: ${WX_TEMPLATE:-}
+      WX_SERVICE_FIELD: ${WX_SERVICE_FIELD:-}
+      WX_STATE_FIELD: ${WX_STATE_FIELD:-}
+volumes:
+  helin_data: {}

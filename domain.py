@@ -88,7 +88,7 @@ def setup():
             "CREATE TABLE IF NOT EXISTS snapshot_key(id INTEGER PRIMARY KEY,rev INTEGER)"
         )
         c.execute("INSERT OR IGNORE INTO snapshot_key VALUES(1,0)")
-        for table in "ratings accounts credentials workers orders terms messages receipts plans shifts payroll settings services cities policy certificates territories catalog ledger payouts settlements claims disputes returns credits rework media prefs support saved audit rest".split():
+        for table in "collections_log calls candidates dispatch_config chat_images ratings accounts credentials workers orders terms messages receipts plans shifts payroll settings services cities policy certificates territories catalog ledger payouts settlements claims disputes returns credits rework media prefs support saved audit rest".split():
             for op in ["INSERT", "UPDATE", "DELETE"]:
                 c.execute(
                     f"CREATE TRIGGER IF NOT EXISTS bump_{table}_{op} AFTER {op} ON {table} BEGIN UPDATE snapshot_key SET rev=rev+1; END"
@@ -125,6 +125,9 @@ def message(c, oid, actor, text):
 
 
 def expire(c):
+    c.execute(
+        "UPDATE calls SET state='已超时' WHERE state='呼叫中' AND deadline<=?", (now(),)
+    )
     for r in many(
         c,
         "SELECT id FROM orders WHERE state='待接单' AND deadline>0 AND deadline<=?",

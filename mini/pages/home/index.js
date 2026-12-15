@@ -85,6 +85,7 @@ Page({
       this.setData({
         demo: cfg.demo,
         wxEnabled: cfg.wx,
+        template: cfg.template,
       })
       const saved = wx.getStorageSync?.('helin.session.' + root())
       if (saved) {
@@ -105,7 +106,7 @@ Page({
     if (token && this.data.me) this.refresh()
     clearInterval(this.poll)
     this.poll = setInterval(() => {
-      if (token && !this.data.busy && this.data.tab === '订单')
+      if (token && !this.data.busy && ['订单', '消息', '应急大厅'].includes(this.data.tab))
         this.data.active ? this.since() : this.refresh(true)
     }, 10000)
   },
@@ -161,8 +162,14 @@ Page({
         tab: session.kind === 'user' ? '找服务' : '订单',
         tabs:
           session.kind === 'user'
-            ? ['找服务', '订单']
-            : ['订单', session.kind === 'lead' ? '团队' : '我的排班', '收入'],
+            ? ['找服务', '订单', '消息', '应急大厅']
+            : [
+                '订单',
+                session.kind === 'lead' ? '团队' : '我的排班',
+                '收入',
+                '消息',
+                ...(session.kind === 'worker' ? ['应急大厅'] : []),
+              ],
       })
       await this.refresh()
     } catch (e) {
@@ -198,6 +205,59 @@ Page({
     } finally {
       this.setData({ busy: false })
     }
+  },
+  subscribe() {
+    const id = this.data.active.id,
+      t = this.data.template
+    wx.requestSubscribeMessage({
+      tmplIds: [t],
+      success: (r) => {
+        if (r[t] !== 'accept') return ok('未授权提醒')
+        wx.login({ success: (x) => this.save('subscribe', { id, wxcode: x.code }), fail: err })
+      },
+      fail: err,
+    })
+  },
+  wechatLogin() {
+    wx.login({
+      success: async (r) => {
+        try {
+          const session = await call('wxLogin', { wxcode: r.code, remember: this.data.remember })
+          await this.login({ remember: this.data.remember }, session)
+        } catch (e) {
+          err(e)
+        }
+      },
+      fail: err,
+    })
+  },
+  async rushAction(e) {
+    const { id, op } = e.currentTarget.dataset
+    if (
+      await confirm(
+        '应急大厅',
+        { withdraw: '撤回这个呼叫？', claim: '确认抢单并接单？', decline: '拒绝本次邀请？' }[op],
+      )
+    )
+      await this.save(op, { id: +id })
+  },
+  sendPicture() {
+    const id = this.data.active.id
+    wx.chooseMedia({
+      count: 1,
+      mediaType: ['image'],
+      success: (r) => {
+        const f = r.tempFiles[0]
+        if (f.size > 5242880) return ok('请选择 5 MB 以内的图片')
+        wx.getFileSystemManager().readFile({
+          filePath: f.tempFilePath,
+          encoding: 'base64',
+          success: (v) => this.save('chatImage', { id, base64: v.data }),
+          fail: err,
+        })
+      },
+      fail: err,
+    })
   },
   bindAccount() {
     wx.login({ success: (r) => this.save('wxBind', { wxcode: r.code }), fail: err })
@@ -237,8 +297,20 @@ Page({
     const t = token,
       version = (this.fetchVersion = (this.fetchVersion || 0) + 1)
     try {
+      if (
+        silent === true &&
+        this.data.version &&
+        (await call('version')).version === this.data.version
+      )
+        return
       const d = await call('view')
       if (t !== token || version !== this.fetchVersion) return
+      if (
+        silent === true &&
+        d.me.kind === 'worker' &&
+        d.calls.some((x) => !(this.data.calls || []).some((old) => old.id === x.id))
+      )
+        ok('收到新呼叫，请查看应急大厅')
       const f = this.data.f
       if (!f.day && !this.data.me) f.day = d.tomorrow
       const orders = d.orders.map((o) => ({
@@ -283,6 +355,10 @@ Page({
       const active = orders.find((o) => o.id === this.data.active?.id) || null
       this.setData({
         ...d,
+        calls: d.calls.map((r) => ({
+          ...r,
+          end: new Date(r.deadline * 1000).toLocaleTimeString(),
+        })),
         cal,
         monthNet: items.reduce((n, o) => n + o.cents, 0),
         monthOrders: items,
@@ -310,6 +386,13 @@ Page({
   search() {
     const q = this.data.query
     this.setData({
+      inbox: this.data.orders
+        .filter((o) => o.msgs.length)
+        .map((o) => ({ ...o, lastMessage: o.msgs[o.msgs.length - 1] }))
+        .sort(
+          (a, b) => Number(!!b.unread) - Number(!!a.unread) || b.lastMessage.id - a.lastMessage.id,
+        )
+        .filter((o) => [o.name, o.service, o.lastMessage.body, o.id].join(' ').includes(q)),
       shown: this.data.orders.filter((o) =>
         [o.name, o.state, o.slot, o.service, o.id].join(' ').includes(q),
       ),
@@ -501,7 +584,8 @@ Page({
       fail: () => ok('可手动填写地址'),
     })
   },
-  async book() {
+  async book(e) {
+    const rush = !!e?.currentTarget?.dataset?.rush
     const { chosen: w, f, address, contact, note, lat, lng } = this.data
     if (!w || this.data.busy) return
     const d = {
@@ -521,7 +605,7 @@ Page({
     if (
       !(await confirm(
         '确认预约',
-        w.name +
+        (rush ? '附近多人呼叫，首位接单即锁定' : w.name) +
           ' · ' +
           f.service +
           ' · ' +
@@ -537,13 +621,13 @@ Page({
       return
     this.setData({ busy: true })
     try {
-      await call('book', { ...d, key: this.draft.nonce })
+      await call(rush ? 'broadcast' : 'book', { ...d, key: this.draft.nonce })
       this.retryOrder = null
       this.draft = null
       this.proof = null
-      this.setData({ tab: '订单', chosen: null })
+      this.setData({ tab: rush ? '应急大厅' : '订单', chosen: null })
       await this.refresh()
-      ok('预约成功')
+      ok(rush ? '已发出呼叫' : '预约成功')
     } catch (e) {
       err(e)
     } finally {
@@ -614,7 +698,7 @@ Page({
   },
   nav() {
     const o = this.data.active
-    if (o.lat && o.lng)
+    if (typeof o.lat === 'number' && typeof o.lng === 'number')
       wx.openLocation({
         latitude: o.lat,
         longitude: o.lng,
@@ -683,9 +767,10 @@ Page({
     })
   },
   async preview(e) {
-    const m = this.data.active.media[e.currentTarget.dataset.i]
+    const mid = +e.currentTarget.dataset.mid,
+      m = mid ? { id: mid, mime: 'image/jpeg' } : this.data.active.media[e.currentTarget.dataset.i]
     try {
-      const bytes = await call('file', { id: m.id }, true),
+      const bytes = await call(mid ? 'chatFile' : 'file', { id: m.id }, true),
         path = wx.env.USER_DATA_PATH + '/preview.' + m.mime.split('/')[1]
       wx.getFileSystemManager().writeFileSync(path, bytes)
       wx.previewMedia({

@@ -175,3 +175,94 @@ function downloadPay() {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 1000)
 }
+
+function inbox(rows) {
+  const last = (o) => o.msgs.at(-1)
+  const sorted = rows
+    .filter(last)
+    .sort((a, b) => Number(!!b.unread) - Number(!!a.unread) || last(b).id - last(a).id)
+  return (
+    '<article><h3>' +
+    sum(sorted, 'unread') +
+    ' 条未读 · ' +
+    sorted.length +
+    ' 个订单会话</h3>' +
+    (sorted
+      .map(
+        (o) =>
+          `<button class="conversation" data-cmd="order:${o.id}">${face({ id: o.worker })}<span><b>#${o.id}　${esc(o.service)} · ${esc(o.name)}</b><small>${esc(last(o).sender)}　${esc(last(o).body)}</small></span><span><small>${stamp(last(o).at)}</small>${o.unread ? tag(o.unread + ' 未读') : tag('已读')}</span></button>`,
+      )
+      .join('') || '暂无会话') +
+    '</article>'
+  )
+}
+function rushPanel() {
+  return (
+    '<p>按距离依次邀请，详细地址仅在接单后提供给员工。无坐标时按档案距离排序。</p><div class="tiles">' +
+    (data.calls
+      .map((r) => {
+        const live = r.state === '呼叫中' && r.deadline > Date.now() / 1000
+        return `<article><div class="row"><h3>${esc(r.service)} · ${money(r.fee)}</h3>${tag('呼叫 #' + r.id)}</div><p>${esc(r.city + r.area)}　${esc(r.day + r.period + ' ' + r.start)} · ${r.minutes} 分钟</p>${live ? `<div data-end="${r.deadline}"><strong>等待响应</strong> · 已邀请 ${r.count} 人<div class="row">${kind === 'worker' ? btn('立即抢单', 'claim:' + r.id, 'primary') + btn('不接此单', 'decline:' + r.id) : kind === 'user' ? btn('撤回呼叫', 'withdraw:' + r.id) : ''}</div></div>` : tag(r.state === '呼叫中' ? '已超时' : r.state) + (r.oid ? btn('订单 #' + r.oid, 'order:' + r.oid, 'link') : '')}</article>`
+      })
+      .join('') || '<article>暂无呼叫</article>') +
+    '</div>'
+  )
+}
+setInterval(
+  () =>
+    document.querySelectorAll('[data-end]').forEach((el) => {
+      const left = Math.ceil(+el.dataset.end - Date.now() / 1000)
+      if (left <= 0) {
+        el.textContent = '呼叫结束，请刷新查看结果'
+        return
+      }
+      el.querySelector('strong').textContent = '剩余 ' + left + ' 秒'
+    }),
+  500,
+)
+function insights(rows) {
+  const group = (key) => {
+    const by = new Map()
+    for (const o of rows) {
+      const k = key(o)
+      if (!by.has(k)) by.set(k, [])
+      by.get(k).push(o)
+    }
+    return table(
+      ['维度', '订单', '已记账', '完成率', '退款', '净收入', '评分'],
+      [...by]
+        .sort((a, b) =>
+          /^\d{4}-/.test(a[0]) ? b[0].localeCompare(a[0]) : b[1].length - a[1].length,
+        )
+        .map(([k, g]) => {
+          const booked = g.filter((o) => o.ledger.some((l) => l.kind === '收入')),
+            refunds = g.flatMap((o) => o.returns).filter((x) => x.state === '已退款'),
+            stars = g.filter((o) => o.rating?.stars)
+          return [
+            esc(k),
+            g.length,
+            booked.length,
+            Math.round((booked.length * 100) / g.length) + '%',
+            money(sum(refunds, 'amount')),
+            money(sum(g, 'cents')),
+            stars.length
+              ? (
+                  sum(
+                    stars.map((o) => o.rating),
+                    'stars',
+                  ) / stars.length
+                ).toFixed(2)
+              : '—',
+          ]
+        }),
+    )
+  }
+  return (
+    '<p>按当前筛选统计。完成率为已审核记账订单占全部订单的比例，净收入已扣退款。</p><h3>城市比较</h3>' +
+    group((o) => o.city) +
+    '<h3>员工履约</h3>' +
+    group((o) => o.name + ' #' + o.worker) +
+    '<h3>服务日收入趋势</h3>' +
+    group((o) => o.slot.slice(0, 10))
+  )
+}

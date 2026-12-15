@@ -1407,3 +1407,51 @@ dialog .pw .eye {
   padding: 7px 11px;
   border-radius: 20px;
 }
+
+.callstrip,
+.conversation {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 15px 19px;
+  flex-wrap: wrap;
+}
+.callstrip {
+  background: #fff1db;
+  color: #814112;
+  border: 1px solid #f0d5af;
+  border-radius: 16px;
+  justify-content: space-between;
+  margin-top: 18px;
+}
+.callstrip small,
+.conversation small {
+  display: block;
+  margin-top: 4px;
+}
+.conversation {
+  text-align: left;
+  background: white;
+  border-bottom: 1px solid #e7efea;
+  border-radius: 0;
+}
+.conversation:hover {
+  background: #f1faf5;
+}
+.conversation svg {
+  width: 46px;
+  border-radius: 50%;
+}
+.conversation span:first-of-type {
+  flex: 1;
+  min-width: 120px;
+}
+.conversation small {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+[data-end] strong {
+  color: #a64e19;
+}

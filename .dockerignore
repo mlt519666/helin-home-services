@@ -1,0 +1,9 @@
+**
+!*.py
+!schema.sql
+!web
+!web/**
+!Dockerfile.private
+test*.py
+pack_local.py
+repo_local.py

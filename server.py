@@ -49,6 +49,13 @@ class Handler(BaseHTTPRequestHandler):
             self.server.origin(self.headers)
         except Reject as e:
             return self.send(e.status, {})
+        if path == "/healthz":
+            try:
+                with session() as db:
+                    db.execute("SELECT rev FROM snapshot_key WHERE id=1").fetchone()
+            except sqlite3.Error:
+                return self.send(503, {"ready": False})
+            return self.send(200, {"ready": True})
         if path in access.PATHS.values():
             try:
                 actor = dispatch("who", {}, transport.browser_session(self.headers))
@@ -104,6 +111,7 @@ class Handler(BaseHTTPRequestHandler):
                     {
                         "upload": 750000,
                         "cert": 7100000,
+                        "chatImage": 7100000,
                         "chunk": 750000,
                         "book": 32768,
                     }.get(op, 16384)
@@ -117,11 +125,19 @@ class Handler(BaseHTTPRequestHandler):
                 if is_web
                 else self.headers.get("Authorization", "").removeprefix("Bearer ")
             )
-            if op in ("login", "register", "password"):
+            if op in ("login", "register", "password", "wxLogin"):
                 self.server.throttle(("auth", self.client_address[0]), 32, 60)
             elif op not in ("init",):
                 self.server.throttle(("op", sha(token)), 180, 10)
-            if op in ("upload", "chunk", "cert", "file", "proof"):
+            if op in (
+                "upload",
+                "chunk",
+                "cert",
+                "file",
+                "proof",
+                "chatImage",
+                "chatFile",
+            ):
                 dispatch("who", {}, token)
                 acquired = self.server.media_slots.acquire(timeout=2)
                 check(acquired, "附件服务繁忙", 503)
@@ -132,11 +148,11 @@ class Handler(BaseHTTPRequestHandler):
             result = dispatch(
                 op, d, token, http=True, expected=self.headers.get("X-Helin-Actor")
             )
-            if op == "file":
+            if op in ("file", "chatFile"):
                 return self.send(200, *result)
             cookie = None
             if is_web:
-                if op == "login":
+                if op in ("login", "wxLogin"):
                     cookie = result.pop("token")
                     self.remember = d.get("remember") is True
                 if op in ["logout", "password"]:
@@ -171,6 +187,10 @@ def serve(bind, handler):
                     db.execute("DELETE FROM parts WHERE at<?", (now() - 86400,))
             except sqlite3.Error:
                 continue
+            try:
+                gateway.notices.pump()
+            except sqlite3.Error:
+                continue
 
     threading.Thread(target=sweep, daemon=True).start()
     ThreadingHTTPServer((bind, int(os.getenv("PORT", "8795"))), handler).serve_forever()
@@ -189,4 +209,12 @@ if __name__ == "__main__":
             "外部域名必须使用 HTTPS 和 Secure Cookie",
         )
     check(not (DEMO and os.getenv("HELIN_ORIGIN")), "演示库不能绑定外部域名")
-    serve("127.0.0.1", Handler)
+    container = os.getenv("HELIN_CONTAINER") == "1"
+    if container:
+        check(
+            not DEMO
+            and os.getenv("HELIN_ORIGIN", "").startswith("https://")
+            and transport.secure,
+            "容器仅用于已配置 HTTPS 的私有服务",
+        )
+    serve("0.0.0.0" if container else "127.0.0.1", Handler)

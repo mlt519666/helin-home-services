@@ -1,4 +1,15 @@
 PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS collections_log(oid INTEGER PRIMARY KEY REFERENCES orders,ref TEXT UNIQUE,amount INTEGER,actor TEXT,at INTEGER);
+CREATE TABLE IF NOT EXISTS staff_imports(external_id TEXT PRIMARY KEY,worker INTEGER UNIQUE REFERENCES workers);
+
+CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY,actor TEXT,oid INTEGER,recipient TEXT,state TEXT,expires INTEGER,status TEXT,service TEXT,UNIQUE(actor,oid));
+CREATE TABLE IF NOT EXISTS dispatch_config(id INTEGER PRIMARY KEY,width INTEGER NOT NULL);
+INSERT OR IGNORE INTO dispatch_config VALUES(1,3);
+CREATE TABLE IF NOT EXISTS calls(id INTEGER PRIMARY KEY,client TEXT,nonce TEXT,digest TEXT,payload TEXT,deadline INTEGER,state TEXT,width INTEGER,oid INTEGER UNIQUE REFERENCES orders, UNIQUE(client,nonce));
+CREATE TABLE IF NOT EXISTS candidates(cid INTEGER REFERENCES calls,worker INTEGER REFERENCES workers,seq INTEGER,declined INTEGER, PRIMARY KEY(cid,worker));
+CREATE INDEX IF NOT EXISTS invited_workers ON candidates(worker,declined,cid);
+CREATE TABLE IF NOT EXISTS chat_images(mid INTEGER PRIMARY KEY REFERENCES messages,mime TEXT,content BLOB);
+
 CREATE TABLE IF NOT EXISTS cities(name TEXT PRIMARY KEY, live INTEGER NOT NULL);
 INSERT OR IGNORE INTO cities VALUES('杭州',1),('宁波',0);
 CREATE TABLE IF NOT EXISTS services(name TEXT PRIMARY KEY,fee INTEGER,live INTEGER);
@@ -75,3 +86,8 @@ CREATE INDEX IF NOT EXISTS booking_org ON terms(team,oid);
 CREATE INDEX IF NOT EXISTS session_actor ON sessions(account);
 CREATE TABLE IF NOT EXISTS ratings(oid INTEGER PRIMARY KEY REFERENCES orders,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5),comment TEXT,created INTEGER);
 CREATE INDEX IF NOT EXISTS bookings_by_worker_service ON orders(worker,service,state);
+
+CREATE TRIGGER IF NOT EXISTS notice_state AFTER UPDATE OF state ON orders WHEN OLD.state<>NEW.state
+BEGIN UPDATE notices SET state='pending',status=NEW.state,service=NEW.service WHERE oid=NEW.id AND state='armed'; END;
+CREATE TRIGGER IF NOT EXISTS notice_reset AFTER UPDATE OF wx,active ON accounts WHEN NEW.wx IS NULL OR NEW.active=0
+BEGIN DELETE FROM notices WHERE actor=NEW.id; END;

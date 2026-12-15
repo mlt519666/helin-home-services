@@ -22,6 +22,7 @@ def view(c, a):
             "prefs",
             "claims",
             "terms",
+            "collections_log",
             "support",
             "ledger",
             "settlements",
@@ -37,7 +38,7 @@ def view(c, a):
         ]:
             cols = {
                 "media": "id,mime,owner,rev,at,oid",
-                "messages": "m.*,coalesce(u.name,'系统') sender",
+                "messages": "m.*,coalesce(u.name,'系统') sender,exists(select 1 from chat_images where mid=m.id) picture",
             }.get(table, "*")
             source = (
                 "messages m LEFT JOIN accounts u ON m.author=u.id"
@@ -93,6 +94,10 @@ def view(c, a):
         )
         o["attempt"] = len(chain(c, i)) if o["retry"] else 0
         o["support"] = single("support")
+        if a["kind"] in ("admin", "user"):
+            o["collection"] = single("collections_log")
+            if a["kind"] == "user" and o["collection"]:
+                o["collection"] = dict(ref=True, amount=o["collection"]["amount"])
         o["paid"] = single("payouts").get("cents", 0)
         o["ops"] = OPS[a["kind"]].get(o["state"], [])
         o["media"] = bag["media"]
@@ -433,18 +438,64 @@ def media(c, a, op, d):
 
 
 def run(c, a, op, d):
+    import dispatch_pool as pool
+
+    if op in ("paymentIntent", "refundIntent"):
+        import payment_port
+
+        return payment_port.prepare(c, a, op, d)
+
+    if op in ("fanout", "broadcast", "claim", "decline", "withdraw"):
+        return pool.act(c, a, op, d)
+    if op in ("chatImage", "chatFile"):
+        return pool.picture(c, a, op, d)
+    if op == "collect":
+        check(a["kind"] == "admin", "仅平台可确认收款", 403)
+        o = order(c, a, d.get("id"))
+        check(
+            o["state"] == "已完成" and o["fee"] > 0 and o["fee"] == d.get("amount"),
+            "请核对订单状态和实收金额",
+            409,
+        )
+        ref = string(d.get("ref"), 64)
+        existing = get(
+            c, "select * from collections_log where oid=? or ref=?", o["id"], ref
+        )
+        if existing:
+            check(
+                existing["oid"] == o["id"] and existing["ref"] == ref,
+                "流水号或订单已登记",
+                409,
+            )
+            return {}
+        c.execute(
+            "insert into collections_log values(?,?,?,?,?)",
+            (o["id"], ref, o["fee"], a["id"], now()),
+        )
+        message(c, o["id"], a["id"], "已登记线下收款 ¥%.2f" % (o["fee"] / 100))
+        log(c, a["id"], op, o["id"])
+        return {}
     if op == "since":
         o = order(c, a, d.get("id"))
         last = number(d.get("after", 0), 0, 10**12)
         rows = many(
             c,
-            "SELECT m.id,m.author,coalesce(a.name,'系统') sender,m.body,m.at FROM messages m LEFT JOIN accounts a ON a.id=m.author WHERE m.oid=? AND m.id>? ORDER BY m.id LIMIT 100",
+            "SELECT m.id,m.author,coalesce(a.name,'系统') sender,exists(select 1 from chat_images where mid=m.id) picture,m.body,m.at FROM messages m LEFT JOIN accounts a ON a.id=m.author WHERE m.oid=? AND m.id>? ORDER BY m.id LIMIT 100",
             o["id"],
             last,
         )
         return dict(messages=rows, rev=o["rev"])
-    if op == "view":
-        return extensions.enrich_view(c, a, view(c, a))
+    if op in ("view", "version"):
+        version = (
+            str(get(c, "SELECT rev FROM snapshot_key WHERE id=1")["rev"])
+            + "-"
+            + str(now() // 60)
+        )
+        if op == "version":
+            return dict(version=version)
+        return extensions.enrich_view(c, a, view(c, a)) | dict(
+            version=version, calls=pool.listing(c, a), fanout=pool.fanout(c)
+        )
     if op in ("support", "resolve", "payout"):
         o = order(c, a, d.get("id"))
         i = o["id"]

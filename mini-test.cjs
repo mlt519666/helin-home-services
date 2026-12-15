@@ -97,6 +97,22 @@ async function wait(test) {
   wx.getFileSystemManager = () => ({
     readFile: (o) => o.success({ data: fs.readFileSync(o.filePath).toString('base64') }),
   })
+  let copied = '',
+    point = null
+  wx.setClipboardData = (x) => {
+    copied = x.data
+  }
+  wx.openLocation = (x) => {
+    point = x
+  }
+  page.nav()
+  assert(copied.includes('样例地址'))
+  page.setData({ 'active.lat': 30.25, 'active.lng': 120.15 })
+  page.nav()
+  assert.equal(point.latitude, 30.25)
+  page.sendPicture()
+  await wait(() => !page.data.busy && page.data.active.msgs.some((m) => m.picture))
+  assert.equal(page.data.active.media.length, 0)
   page.upload()
   await wait(() => !page.data.busy && page.data.active.media.length)
   page.setData({ body: '已完成' })
@@ -116,6 +132,19 @@ async function wait(test) {
   assert(longWorker.contract.salary > 0)
   assert(longWorker.shifts.length > 0)
   assert(page.data.orders.some((o) => o.split.agency > 0))
+  await page.logout()
+  await page.login(creds('user'))
+  page.setData({ text: '明天下午临时日常保洁', contact: '顾客', address: '测试地址' })
+  await page.parse()
+  page.select(event({ i: 0 }))
+  await page.book(event({ rush: 1 }))
+  const entry = page.data.calls[0]
+  assert.equal(entry.state, '呼叫中')
+  await page.logout()
+  await page.login(creds('3'))
+  assert(page.data.calls.some((x) => x.id === entry.id))
+  await page.rushAction(event({ id: entry.id, op: 'claim' }))
+  assert(page.data.orders.some((x) => x.address === '测试地址' && x.state === '待上门'))
   assert.equal(errors.length, 0, String(errors))
   console.log('PASS mini controller / HTTP / simulated wx adapter')
 })()

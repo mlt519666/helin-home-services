@@ -29,3 +29,7 @@ activate-cloud.html
 .local/
 *.db-wal
 *.db-shm
+
+!Dockerfile.private
+!compose.private.yaml
+!.dockerignore

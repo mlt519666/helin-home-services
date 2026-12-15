@@ -20,6 +20,8 @@ def backup(source, target):
         b.execute("DELETE FROM invitations")
         b.execute("UPDATE accounts SET secret=NULL WHERE secret IS NOT NULL")
         b.execute("DELETE FROM parts")
+        if b.execute("SELECT name FROM sqlite_master WHERE name='notices'").fetchone():
+            b.execute("DELETE FROM notices")
         b.commit()
         if (
             b.execute("pragma integrity_check").fetchone()[0] != "ok"

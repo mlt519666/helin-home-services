@@ -181,7 +181,7 @@ def preview_handler(server, spaces):
                         db.commit()
                         self.space_key = key
                         return self.send(200, result, cookie=token)
-                if op in ("chunk", "upload", "cert"):
+                if op in ("chunk", "upload", "cert", "chatImage"):
                     self.server.throttle(("files", self.client_address[0]), 120, 60)
                     used = sum(size(f) for f in spaces.root.iterdir())
                     server.check(used < 384 * 1024**2, "免费实例附件容量已满", 413)

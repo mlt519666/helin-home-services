@@ -94,7 +94,7 @@ async function api(op, d = {}) {
 
     location.replace('/')
   }
-  if (op === 'file' && r.ok) return r.blob()
+  if (['file', 'chatFile'].includes(op) && r.ok) return r.blob()
   const x = await r.json()
   if (!r.ok) throw Error(x.error)
   return x
@@ -178,6 +178,9 @@ function draw() {
     ],
     user: ['找服务', '我的订单'],
   }[kind]
+  tabs.push('消息中心')
+  if (kind === 'admin' || kind === 'lead') tabs.push('经营分析')
+  if (kind !== 'lead') tabs.push('应急大厅')
   const menu = tabs.map((t) => btn(t, 'tab:' + t, t === tab ? 'active' : '')).join('')
   $('nav').innerHTML = kind === 'user' ? menu : ''
   main.className = kind === 'user' ? 'wrap' : 'wrap console'
@@ -343,6 +346,13 @@ async function match() {
     }
     people = retry ? result.filter((w) => w.id !== retry.worker) : result
     box.innerHTML =
+      (form.mode === '应急' && !retry
+        ? '<div class="callstrip"><div><b>附近应急 · 首位接单即锁定</b><small>先邀请距离最近的 ' +
+          Math.min(people.length, data.fanout) +
+          ' 人，拒接自动递补</small></div>' +
+          btn('呼叫附近人员', 'dispatchNow', 'primary') +
+          '</div>'
+        : '') +
       `<div class="row"><h2>为你推荐 <small>· ${people.length} 人可约</small></h2><small>${esc(form.priority || '综合推荐')} · 按条件筛选</small></div><div class="cards">${people
         .map(
           (w) =>
@@ -391,6 +401,8 @@ function screen() {
       '订单管理',
       '材料审核',
       '售后维权',
+      '经营分析',
+      '消息中心',
       '收入对账',
       '分佣明细',
       '退款中心',
@@ -585,6 +597,15 @@ function screen() {
       data.audit.map((m) => [stamp(m.at), esc(m.actor), esc(m.action), esc(m.detail)]),
     )
   if (['员工日历', '我的排班与工资'].includes(tab)) body = calendarPanel()
+  if (tab === '消息中心') body += inbox(rows)
+  if (tab === '经营分析') body += insights(rows)
+  if (tab === '应急大厅') body += rushPanel()
+  if (tab === '系统设置')
+    body +=
+      '<article><h3>附近应急呼叫</h3>' +
+      input('width', '同时邀请人数（1–6）', data.fanout, 'number', 'min="1" max="6"') +
+      btn('保存邀请人数', 'fanout', 'primary') +
+      '<p>拒接后按距离递补，最多选取 12 名候选。响应期限沿用派单设置。</p></article>'
   body += extraPanel(rows)
   $('#screen').innerHTML =
     '<div class="row"><h2>' + (titles[tab] || tab) + '</h2><div>' + tools + '</div></div>' + body
@@ -602,15 +623,32 @@ function detail(o) {
     '#' + o.id + ' · ' + o.service,
     `<p>${tag(o.state)} ${o.slot} · ${o.mode} · ${money(o.fee)}<br>${esc(o.name)} · ${esc(o.city + o.area)}<br>${esc(o.address)} ${esc(o.contact)}<br>${esc(o.note)}</p>
  ${o.deadline && o.state === '待接单' ? '<p>接单截止 ' + stamp(o.deadline) + '</p>' : ''}
- ${o.address && kind === 'worker' ? btn('复制导航地址', 'copy:' + o.id) : ''}
+ ${o.address && kind === 'worker' ? btn('复制导航地址', 'copy:' + o.id) + '<a target="_blank" rel="noopener noreferrer" href="https://www.google.com/maps/dir/?api=1&amp;destination=' + encodeURIComponent(o.city + o.area + o.address) + '">在 Google 地图中规划路线</a>' : ''}
  <div class="row">${o.ops.map((x) => btn(x, 'op:' + o.id + ':' + x, 'primary')).join('')}</div>
  ${kind === 'user' && o.retry ? (o.attempt < 3 ? btn('重新选人', 'retry:' + o.id) : '已连续邀请三次') + (!o.support.oid ? btn('转人工', 'support:' + o.id) : '已提交人工协调') : ''}
  ${kind === 'admin' && o.support.oid && !o.support.done ? btn('答复协调', 'resolve:' + o.id) : ''}
+ ${
+   o.collection?.ref
+     ? '<p>线下收款 · ' +
+       money(o.collection.amount) +
+       '　已退 ' +
+       money(
+         sum(
+           o.returns.filter((r) => r.state === '已退款'),
+           'amount',
+         ),
+       ) +
+       (kind === 'admin' ? '　流水 ' + esc(o.collection.ref) : '') +
+       '</p>'
+     : kind === 'admin' && o.state === '已完成' && o.fee
+       ? btn('登记线下收款', 'collection:' + o.id)
+       : ''
+ }
  ${extraDetails(o)}${o.rating?.stars ? '<p>顾客评价：' + o.rating.stars + ' 星　' + esc(o.rating.comment) + '</p>' : kind === 'user' && o.fee && ['已完成', '已办结'].includes(o.state) ? btn('评价服务', 'reviewService:' + o.id) : ''}
  <h4>服务与售后材料</h4>${o.media.map((m, i) => btn('v' + m.rev + ' · ' + (m.mime.startsWith('video') ? '视频' : '图片') + (i + 1), 'file:' + m.id) + (attach && m.owner === data.me.id && m.rev === o.rev ? btn('移除', 'remove:' + o.id + ':' + m.id, 'link') : '')).join('') || '暂无附件'}
  ${attach ? '<input type="file" accept="image/png,image/jpeg,video/mp4" data-upload="' + o.id + '">' : ''}
- <h4>订单会话与时间线</h4><div class="thread" data-order="${o.id}">${o.msgs.map((m) => '<p><small>' + esc(m.sender) + ' · ' + stamp(m.at) + '</small><br>' + esc(m.body) + '</p>').join('')}</div>
- ${input('body', '发送消息', o.draft, 'text', 'maxlength="300"')}${btn('存草稿', 'xDraft:' + o.id)}${btn('发送', 'chat:' + o.id, 'primary')}`,
+ <h4>订单会话与时间线</h4><div class="thread" data-order="${o.id}">${o.msgs.map((m) => '<p><small>' + esc(m.sender) + ' · ' + stamp(m.at) + '</small><br>' + esc(m.body) + (m.picture ? btn('查看图片', 'chatFile:' + m.id) : '') + '</p>').join('')}</div>
+ ${input('body', '发送消息', o.draft, 'text', 'maxlength="300"')}${btn('存草稿', 'xDraft:' + o.id)}${btn('发送', 'chat:' + o.id, 'primary')}<label>发送会话图片（JPG / PNG，5 MB 内）<input type="file" data-chat="${o.id}" accept="image/jpeg,image/png"></label>`,
   )
   $('.thread').scrollTop = $('.thread').scrollHeight
   if (o.unread) api('read', { id: o.id, last: o.msgs.at(-1).id }).catch(() => {})
@@ -649,6 +687,64 @@ async function handle(cmd) {
     o = data?.orders.find((r) => r.id === +id),
     w = data?.staff.find((r) => r.id === +id),
     self = data?.staff[0]
+  if (a === 'collection')
+    return confirmAction(
+      '核对线下实收 ' + money(o.fee) + '（仅登记，不扣款）',
+      'collect',
+      { id: o.id, amount: o.fee },
+      input('ref', '外部收款流水号'),
+    )
+  if (a === 'dispatchNow' && people.length) {
+    const x = people[0]
+    return modal(
+      '附近多人呼叫',
+      '<h3>' +
+        esc(form.service) +
+        ' · ' +
+        money(x.fee) +
+        '</h3><p>' +
+        esc(
+          form.city +
+            form.area +
+            ' · ' +
+            form.day +
+            form.period +
+            ' ' +
+            (form.start || '') +
+            ' · ' +
+            (form.minutes || 120) +
+            ' 分钟',
+        ) +
+        '</p><p>首位接单者获得订单。' +
+        data.cfg.timeout +
+        ' 秒内无人接单则自动结束，接单前可撤回。</p>' +
+        input('contact', '联系人', config.demo ? '样例顾客' : '') +
+        input('address', '详细地址', config.demo ? '演示路 1 号' : '') +
+        input('note', '备注', query),
+      'launchPool',
+      '确认呼叫',
+    )
+  }
+  if (a === 'launchPool') {
+    const d = { ...form, ...fields(), fee: people[0].fee }
+    const key = JSON.stringify(d)
+    if (pending?.key !== key) pending = { key, nonce: crypto.randomUUID() }
+    await api('broadcast', { ...d, key: pending.nonce })
+    pending = null
+    tab = '应急大厅'
+    return refresh()
+  }
+  if (['claim', 'decline', 'withdraw'].includes(a)) {
+    const result = await api(a, { id: +id })
+    await refresh()
+    if (result.oid) detail(data.orders.find((x) => x.id === result.oid))
+    return
+  }
+  if (a === 'fanout') {
+    await api('fanout', { width: +$('[name=width]').value })
+    await refresh()
+    return toast('邀请人数已更新')
+  }
   if (a === 'catalogClear' || a === 'catalogSearch') {
     catalogSearch = a === 'catalogClear' ? '' : $('[name=catalogSearch]').value.trim()
     return screen()
@@ -898,8 +994,8 @@ async function handle(cmd) {
     chatPending = null
     await refresh()
     return detail(data.orders.find((x) => x.id === o.id))
-  } else if (a === 'file') {
-    const blob = await api('file', { id: +id }),
+  } else if (a === 'file' || a === 'chatFile') {
+    const blob = await api(a, { id: +id }),
       url = URL.createObjectURL(blob)
     urls.push(url)
     $('#preview')?.remove()
@@ -1100,6 +1196,21 @@ document.onchange = (e) => {
     screen()
     return
   }
+  if (el.dataset.chat && el.files[0])
+    return guard(async () => {
+      const f = el.files[0],
+        id = +el.dataset.chat
+      if (f.size > 5242880) throw Error('图片超过5 MB')
+      const base64 = await new Promise((resolve, reject) => {
+        const r = new FileReader()
+        r.onload = () => resolve(r.result.split(',')[1])
+        r.onerror = reject
+        r.readAsDataURL(f)
+      })
+      await api('chatImage', { id, base64 })
+      await refresh()
+      detail(data.orders.find((x) => x.id === id))
+    })
   if (el.dataset.upload && el.files[0])
     return guard(async () => {
       const o = data.orders.find((x) => x.id === +el.dataset.upload)
@@ -1210,8 +1321,14 @@ setInterval(async () => {
     return
   const n = epoch
   try {
+    const status = await api('version')
+    if (n !== epoch || status.version === data.version) return
     const d = await api('view')
     if (n === epoch && !busy && !dialog.open && JSON.stringify(d) !== JSON.stringify(data)) {
+      if (kind === 'worker' && d.calls.some((r) => !data.calls.some((old) => old.id === r.id)))
+        toast('收到附近呼叫，请进入应急大厅')
+      else if (sum(d.orders, 'unread') > sum(data.orders, 'unread'))
+        toast('收到新订单消息，请查看消息中心')
       data = d
       screen()
     }
@@ -1230,7 +1347,14 @@ setInterval(async () => {
       o.msgs.push(m)
       el.insertAdjacentHTML(
         'beforeend',
-        '<p><small>' + esc(m.sender) + ' · ' + stamp(m.at) + '</small><br>' + esc(m.body) + '</p>',
+        '<p><small>' +
+          esc(m.sender) +
+          ' · ' +
+          stamp(m.at) +
+          '</small><br>' +
+          esc(m.body) +
+          (m.picture ? btn('查看图片', 'chatFile:' + m.id) : '') +
+          '</p>',
       )
     }
     if (r.messages.length) {

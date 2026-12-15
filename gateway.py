@@ -1,5 +1,5 @@
 from domain import *
-import domain
+import domain, notices
 import access, threading
 from collections import OrderedDict
 from contextlib import nullcontext
@@ -13,7 +13,7 @@ cache_lock = threading.Lock()
 snapshots = OrderedDict()
 
 
-def wx_identity(code):
+def wx_openid(code):
     app = os.getenv("WX_APPID")
     secret = os.getenv("WX_SECRET")
     check(app and secret, "服务端未配置微信登录")
@@ -33,7 +33,11 @@ def wx_identity(code):
     except (URLError, ValueError, TimeoutError):
         raise Reject("微信服务暂不可用", 503)
     check(wx, "微信登录失败", 403)
-    return sha(wx)
+    return wx
+
+
+def wx_identity(code):
+    return sha(wx_openid(code))
 
 
 def verify(c, token):
@@ -82,10 +86,29 @@ def handle(op, d, token="", http=False, expected=None):
             demo=DEMO,
             wx=bool(os.getenv("WX_APPID") and os.getenv("WX_SECRET")),
             roles=[],
+            template=notices.template(),
         )
     if op in ("login", "register"):
         with session() as c:
             return access.authenticate(c, op, d)
+    if op == "subscribe":
+        with session() as c:
+            a = verify(c, token)
+            order(c, a, d.get("id"))
+            check(notices.template(), "未开启订阅")
+        openid = wx_openid(d.get("wxcode"))
+        with session() as c:
+            c.execute("BEGIN IMMEDIATE")
+            return notices.arm(c, verify(c, token), d.get("id"), openid)
+    if op == "wxLogin":
+        wx = wx_identity(d.get("wxcode"))
+        with session() as c:
+            c.execute("BEGIN IMMEDIATE")
+            a = get(
+                c, "SELECT id FROM accounts WHERE wx=? AND active AND kind!='admin'", wx
+            )
+            check(a, "请先用密码登录并绑定微信", 403)
+            return access.issue(c, a["id"], d.get("remember") is True)
     if op == "wxBind":
         with session() as c:
             verify(c, token)
@@ -109,10 +132,14 @@ def handle(op, d, token="", http=False, expected=None):
             return access.change_password(c, a["id"], d.get("old"), d.get("password"))
     read = op in (
         "view",
+        "version",
+        "paymentIntent",
+        "refundIntent",
         "match",
         "parse",
         "alternatives",
         "file",
+        "chatFile",
         "since",
         "proof",
         "preview",
@@ -125,7 +152,7 @@ def handle(op, d, token="", http=False, expected=None):
         if expected:
             check(a["id"] == expected, "登录身份已变更，请重新登录", 401)
         if read:
-            if op in ("view", "match", "alternatives") and get(
+            if op in ("view", "version", "match", "alternatives") and get(
                 c,
                 "SELECT id FROM orders WHERE state='待接单' AND deadline>0 AND deadline<=? LIMIT 1",
                 domain.now(),

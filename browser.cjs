@@ -108,8 +108,15 @@ const { chromium } = require('playwright-core')
     }
     for (const x of ['接单', '到达', '开工']) await action(x)
     await click('完工')
-    await p.setInputFiles('dialog input[type=file]', 'tests/sample.png')
+    await p.setInputFiles('dialog input[data-upload]', 'tests/sample.png')
     await p.waitForSelector('dialog [data-cmd^="file:"]')
+    await p.setInputFiles('dialog input[data-upload]', 'tests/playback.mp4')
+    await p
+      .waitForSelector('dialog [data-cmd^="file:"]:nth-of-type(2)', { timeout: 1000 })
+      .catch(() => {})
+    await p.waitForFunction(
+      () => document.querySelectorAll('dialog [data-cmd^="file:"]').length === 2,
+    )
     await shot('evidence')
     await click('完工', dlg)
     await p.fill('dialog input[name=body]', '已完成日常保洁')
@@ -120,6 +127,7 @@ const { chromium } = require('playwright-core')
     await shot('overview')
     for (const [name, file] of [
       ['排班薪资', 'roster'],
+      ['经营分析', 'insights'],
       ['分佣明细', 'commission'],
       ['退款中心', 'returns'],
     ]) {
@@ -165,6 +173,15 @@ const { chromium } = require('playwright-core')
     await p.locator('dialog [data-cmd^="file:"]').first().click()
     await p.waitForSelector('#preview img')
     await shot('inspect')
+    await dlg.locator('[data-cmd^="file:"]').filter({ hasText: '视频' }).first().click()
+    await p.waitForSelector('#preview video')
+    await p.locator('#preview video').evaluate(async (v) => {
+      v.muted = true
+      await v.play()
+    })
+    await p.waitForFunction(() => document.querySelector('#preview video').currentTime > 0.2)
+    await p.locator('#preview video').evaluate((v) => v.pause())
+    await shot('video-review')
     await click('关闭')
     await action('通过')
     await role('lead')
@@ -269,6 +286,21 @@ const { chromium } = require('playwright-core')
     await p.waitForFunction(
       () => form.city === '上海' && form.area === '浦东新区' && people.length > 0,
     )
+    await click('呼叫附近人员')
+    await click('确认呼叫')
+    await p.waitForSelector('[data-end]')
+    await shot('dispatch')
+    await click('撤回呼叫')
+    await ready()
+    await click('消息中心')
+    await ready()
+    await shot('inbox')
+    await p.locator('.conversation').first().click()
+    await p.setInputFiles('dialog input[data-chat]', 'tests/sample.png')
+    await p.waitForSelector('dialog [data-cmd^="chatFile:"]')
+    await click('查看图片', dlg)
+    await p.waitForSelector('#preview img')
+    await click('关闭')
     await p.goto('http://127.0.0.1:8777/admin')
     if (!p.url().endsWith('/customer')) throw Error('role guard')
     const cookies = await p.context().cookies()
