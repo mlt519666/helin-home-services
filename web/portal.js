@@ -24,44 +24,24 @@ function profile(x) {
         (a.slice(0, 10) === b.slice(0, 10) ? b.slice(11) : b.replace('T', ' ')),
     )
     .join('\n')
-  return (
-    '<div class="dossier"><div class="portrait">' +
-    face(x) +
-    '<div><strong>' +
-    esc(x.name) +
-    '</strong>' +
-    tag('资质已认证') +
-    '<small>匹配分：' +
-    x.score +
-    '　技能和档期均符合</small></div></div><dl>' +
-    line('所属机构', x.team) +
-    line('人员类型', x.kind) +
-    line('从业经验', x.years + ' 年', 'emph') +
-    line('服务评分', x.rating ? '★ ' + x.rating.toFixed(2) : '暂无', 'emph') +
-    line(
-      '评分来源',
-      x.reviews ? x.reviews + ' 笔同类服务评价' : config.demo ? '演示档案' : '暂无评价',
-      'wide',
-    ) +
-    line('匹配依据', x.reason, 'wide') +
-    line('服务距离', x.km + ' km（' + x.distanceSource + '）', 'wide') +
-    line('擅长服务', x.skills.replaceAll(',', '、'), 'wide') +
-    '</dl><dl>' +
-    line('服务项目', form.service) +
-    line('用工类型', form.mode) +
-    line('服务区域', form.city + ' · ' + form.area, 'wide') +
-    line('服务时间', time, 'wide times emph') +
-    line('服务内容', x.details, 'wide') +
-    line('不含项目', x.excluded, 'wide') +
-    '</dl><dl>' +
-    line('基础单价', money(x.base), 'emph') +
-    line('服务次数', x.times.length + ' 次') +
-    line('每次加急', money(x.extra)) +
-    line('每次优惠', money(x.discount)) +
-    line('费用合计', money(x.fee * x.times.length), 'wide total') +
-    line('取消规则', '接单前免费取消', 'wide') +
-    '</dl></div>'
-  )
+  const total = money(x.fee * x.times.length)
+  const skills = x.skills.split(',').filter((s) => s !== form.service)
+  const hints = [
+    x.times.length + ' 个档期可约',
+    form.years ? '满足 ' + form.years + ' 年经验要求' : '技能符合',
+    form.pet ? '可接宠物家庭' : '',
+    form.budget ? '预算内' : '',
+  ].filter(Boolean)
+  return `<div class="dossier">
+    <div class="portrait">${face(x)}<div><strong>${esc(x.name)}</strong>${tag('已认证')}<small>${esc(x.team)} · ${esc(x.kind)}员工</small></div>
+    <div class="rank"><small>匹配分</small><strong>${x.score}</strong></div></div>
+    <div class="highlights"><div>从业经验<b>${x.years} 年</b></div><div>服务评分<b>${x.rating ? '★ ' + x.rating.toFixed(2) : '暂无'}</b></div><div>服务距离<b>${x.km} km</b></div></div>
+    <div class="offer"><div><strong>${esc(form.service)}</strong><small>${esc(form.city + ' · ' + form.area + ' · ' + form.mode)}</small></div><div>费用合计<b>${total}</b></div></div>
+    <div class="fits">${hints.map((h) => tag('✓ ' + h)).join('')}</div>
+    <dl>${line('服务时间', time, 'wide times emph') + line('服务内容', x.details, 'wide') + line('不含项目', x.excluded, 'wide')}</dl>
+    <details><summary>更多专长与匹配依据</summary><dl>${(skills.length ? line('其他专长', skills.join('、'), 'wide') : '') + line('评分来源', x.reviews ? x.reviews + ' 笔同类评价' : config.demo ? '演示档案' : '暂无评价', 'wide') + line('距离来源', x.distanceSource, 'wide') + line('匹配依据', x.reason, 'wide')}</dl></details>
+    <details><summary>费用明细 · ${money(x.fee)} × ${x.times.length} 次</summary><dl>${line('基础单价', money(x.base)) + line('每次加急', money(x.extra)) + line('每次优惠', money(x.discount)) + line('取消规则', '接单前免费取消', 'wide')}</dl></details>
+  </div>`
 }
 let workerPick = '',
   monthPick = '',

@@ -28,11 +28,8 @@ def auth_input(d):
     check(d.get("kind") in list(PATHS), "请选择登录身份")
     pw = d.get("password")
     check(
-        isinstance(pw, str)
-        and 12 <= len(pw) <= 128
-        and pw.strip()
-        and not pw.isnumeric(),
-        "密码需 12 至 128 位，且不能全为数字",
+        isinstance(pw, str) and 6 <= len(pw) <= 128 and pw.strip(),
+        "密码需 6 至 128 位，不能全为空白",
     )
     return username(d), pw
 

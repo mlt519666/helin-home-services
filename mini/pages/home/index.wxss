@@ -123,3 +123,5 @@ textarea {
   background: #dff5e9;
   color: #136e55;
 }
+
+.pw{display:flex;align-items:center;color:#126856}.pw input{flex:1}.spot{color:#116652;font-weight:bold;background:#e5f6ee;padding:20rpx;border-radius:14rpx}

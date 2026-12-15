@@ -12,27 +12,51 @@ def enrich_view(c, a, v):
         if a["kind"] == "admin" or a["kind"] == "lead" and a["team"] == x["team"]
     ]
     v["credits"] = many(c, "SELECT * FROM credits WHERE client=?", a["id"])
-    for w in v["staff"]:
-        i = w["id"]
-        w["zone"] = get(c, "SELECT * FROM territories WHERE worker=?", i)
-        w["contract"] = get(c, "SELECT * FROM plans WHERE worker=?", i)
-        w["shifts"] = sch.shifts(c, i)
-        w["payroll"] = many(
-            c, "SELECT * FROM payroll WHERE worker=? ORDER BY month DESC", i
-        )
-        w["proof"] = get(
-            c,
-            "SELECT rev,checkby FROM certificates WHERE worker=? AND rev=?",
-            i,
-            w["rev"],
-        )
+    index = {w["id"]: w for w in v["staff"]}
+    ids = list(index)
+    for w in index.values():
+        w.update(zone={}, contract={}, shifts=[], payroll=[], proof={})
+    for offset in range(0, len(ids), 400):
+        chunk = ids[offset : offset + 400]
+        marks = ",".join("?" for _ in chunk)
+        for table, key, sort in [
+            ("territories", "zone", ""),
+            ("plans", "contract", ""),
+            ("shifts", "shifts", " ORDER BY start"),
+            ("payroll", "payroll", " ORDER BY month DESC"),
+            ("certificates", "proof", ""),
+        ]:
+            fields = "worker,rev,checkby" if key == "proof" else "*"
+            for row in many(
+                c,
+                f"SELECT {fields} FROM {table} WHERE worker IN ({marks})" + sort,
+                *chunk,
+            ):
+                w = index[row["worker"]]
+                if sort:
+                    w[key].append(row)
+                elif key != "proof":
+                    w[key] = row
+                elif row["rev"] == w["rev"]:
+                    w[key] = dict(rev=row["rev"], checkby=row["checkby"])
     return v
 
 
 def extra(c, a, op, d):
     admin = a["kind"] == "admin"
     if op == "parse":
-        return understand(string(d.get("text"), 180), day(), d.get("context"))
+        import market
+
+        text = string(d.get("text"), 180)
+        prior = d.get("context")
+        result = understand(text, day(), prior)
+        if DEMO and get(
+            c, "SELECT name FROM services WHERE name=?", market.SERVICES[0]
+        ):
+            return market.resolve(
+                result, text, prior if isinstance(prior, dict) else None
+            )
+        return result
     if op == "draft":
         o = order(c, a, d.get("id"))
         check(o["rev"] == d.get("rev"), "版本已变化", 409)

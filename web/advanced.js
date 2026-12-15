@@ -54,16 +54,19 @@ function extraPanel(rows) {
       '<h2>服务说明与费用</h2>' +
       table(
         ['服务', '包含', '应急加价', '优惠', ''],
-        data.services.map((s, j) => {
-          const x = data.catalog.find((r) => r.service === s.name) || {}
-          return [
-            s.name,
-            esc(x.details || '按次上门服务'),
-            money(x.urgent || 0),
-            money(x.discount || 0),
-            btn('编辑说明', 'xCatalog:' + j),
-          ]
-        }),
+        data.services
+          .map((s, j) => {
+            if (!s.name.includes(catalogSearch)) return null
+            const x = data.catalog.find((r) => r.service === s.name) || {}
+            return [
+              s.name,
+              esc(x.details || '按次上门服务'),
+              money(x.urgent || 0),
+              money(x.discount || 0),
+              btn('编辑说明', 'xCatalog:' + j),
+            ]
+          })
+          .filter(Boolean),
       )
     )
   if (['团队员工', '员工资质', '排班资质'].includes(tab))
@@ -71,7 +74,7 @@ function extraPanel(rows) {
       '<h2>服务范围与证明材料</h2>' +
       table(
         ['姓名', '区域', '凭证状态', '操作'],
-        data.staff.map((w) => [
+        pageRows(data.staff).map((w) => [
           esc(w.name),
           esc(w.zone.areas || '全市'),
           w.proof.rev ? (w.proof.checkby ? '机构已审' : '待初审') : '仅文字',

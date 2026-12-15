@@ -132,6 +132,7 @@ Page({
         lat: null,
         lng: null,
         secret: '',
+        visible: false,
         password: '',
         username: '',
         signup: false,
@@ -150,8 +151,11 @@ Page({
       err(e)
     }
   },
+  reveal() {
+    this.setData({ visible: !this.data.visible })
+  },
   toggleAuth() {
-    this.setData({ signup: !this.data.signup, secret: '', password: '' })
+    this.setData({ visible: false, signup: !this.data.signup, secret: '', password: '' })
   },
   chooseAuth(e) {
     this.setData({ authIndex: +e.detail.value, secret: '' })
@@ -185,7 +189,28 @@ Page({
     } catch {}
     token = ''
     serial++
-    this.setData({ me: null, orders: [], active: null, staff: [], people: [] })
+    this.team = []
+    this.setData({
+      current: 0,
+      teamQuery: '',
+      me: null,
+      orders: [],
+      active: null,
+      staff: [],
+      people: [],
+    })
+  },
+  teamChunk(rows, index = 0, q = '') {
+    const filtered = rows.filter((w) => [w.name, w.city, w.skills].join(' ').includes(q))
+    const pages = Math.max(1, Math.ceil(filtered.length / 8))
+    const current = Math.min(pages - 1, Math.max(0, index))
+    return { staff: filtered.slice(current * 8, current * 8 + 8), current, pages }
+  },
+  teamPage(e) {
+    const delta = Number(e.currentTarget.dataset.delta)
+    this.setData(
+      this.teamChunk(this.team || [], delta ? this.data.current + delta : 0, this.data.teamQuery),
+    )
   },
   async refresh(silent = false) {
     if (!token) return
@@ -229,6 +254,12 @@ Page({
           })
         }
       }
+      this.team = d.staff.map((w) => ({
+        ...w,
+        off: w.rest.join('、'),
+        shifts: w.shifts.filter((s) => s.start.startsWith(ym)),
+      }))
+      const chunk = this.teamChunk(this.team, this.data.current, this.data.teamQuery)
       const active = orders.find((o) => o.id === this.data.active?.id) || null
       this.setData({
         ...d,
@@ -240,13 +271,7 @@ Page({
         f,
         services: Object.keys(d.fees),
         cities: d.cities.filter((x) => x.live).map((x) => x.name),
-        staff: d.staff.map((w) => ({
-          ...w,
-          off: w.rest.join('、'),
-          shifts: w.shifts.filter((s) =>
-            s.start.startsWith(this.data.payMonth || d.today.slice(0, 7)),
-          ),
-        })),
+        ...chunk,
         statuses: ['出勤', '请假', '缺勤', '排班'],
         payMonth: this.data.payMonth || d.today.slice(0, 7),
         income: orders.reduce((v, o) => v + o.cents - o.frozen - o.paid, 0),
@@ -325,7 +350,14 @@ Page({
           period: r.period,
           service: r.service,
           mode: r.mode,
-          area: r.area || this.data.f.area,
+          city: r.city ?? this.data.f.city,
+          area: r.missing.includes('唯一区域')
+            ? ''
+            : r.area ||
+              (r.city && r.city !== this.data.f.city
+                ? this.data.regions[r.city]?.[0]
+                : this.data.f.area) ||
+              '',
           years: r.years,
           budget: r.budget,
           pet: +r.pet,
@@ -351,8 +383,14 @@ Page({
   },
   choose(e) {
     const { k, source } = e.currentTarget.dataset
-    let v = source ? this.data[source][+e.detail.value] : e.detail.value
+    let v =
+      source === 'districts'
+        ? this.data.regions[this.data.f.city][+e.detail.value]
+        : source
+          ? this.data[source][+e.detail.value]
+          : e.detail.value
     if (['budget', 'years', 'count', 'monthly', 'minutes', 'minStars', 'maxKm'].includes(k)) v = +v
+    if (k === 'city') this.setData({ 'f.area': this.data.regions[v]?.[0] || '' })
     if (k === 'period') this.setData({ 'f.start': '' })
     if (k === 'mode') this.setData({ 'f.monthly': 0, 'f.until': '' })
     if (k === 'pet') v = +v
@@ -385,7 +423,7 @@ Page({
       chosen: null,
       hint: '请补选服务、日期、时段与用工类型',
     })
-    if (!f.service || !f.mode || !f.day || !f.period) return
+    if (!f.area || !f.city || !f.service || !f.mode || !f.day || !f.period) return
     this.setData({ hint: '正在查询档期…' })
     try {
       const list = await call('match', {

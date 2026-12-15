@@ -110,6 +110,8 @@ def view(c, a):
             o["arrangement"], o["cents"], o["paid"], bag["settlements"]
         )
         accounting.enrich(a, o, b)
+    import market
+
     services = many(c, "SELECT * FROM services")
     admin = a["kind"] == "admin"
     return dict(
@@ -117,6 +119,8 @@ def view(c, a):
         orders=orders,
         staff=staff(c, a),
         services=services,
+        regions=market.REGIONS if DEMO else {},
+        groups={g[0]: g[1:] for g in market.GROUPS} if DEMO else {},
         fees={r["name"]: r["fee"] for r in services if r["live"]},
         cities=many(c, "SELECT * FROM cities"),
         today=day().isoformat(),

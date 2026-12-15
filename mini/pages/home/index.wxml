@@ -7,7 +7,7 @@
  <view class="title">{{signup?'创建账号':'欢迎回来'}}</view>
  <picker range="{{authNames}}" value="{{authIndex}}" bindchange="chooseAuth">身份：{{authNames[authIndex]}} ▾</picker>
  <input placeholder="用户名" data-k="username" value="{{username}}" bindinput="input"/>
- <input password placeholder="密码至少 12 位" data-k="password" value="{{password}}" bindinput="input"/>
+ <view class="pw"><input password="{{!visible}}" maxlength="128" placeholder="密码至少 6 位" data-k="password" value="{{password}}" bindinput="input"/><text bindtap="reveal">{{visible?'隐藏':'显示'}}密码</text></view>
  <input wx:if="{{signup}}" password placeholder="邀请码（普通顾客可留空）" data-k="secret" bindinput="input"/>
  <button bindtap="signIn" loading="{{busy}}">{{signup?'注册并登录':'登录'}}</button>
  <button class="soft" bindtap="toggleAuth">{{signup?'已有账号，返回登录':'注册新账号'}}</button>
@@ -27,7 +27,7 @@
  <picker range="{{periods}}" data-source="periods" data-k="period" bindchange="choose">时段　{{f.period||'请选择'}} ›</picker>
  <picker mode="time" data-k="start" bindchange="choose">开始 {{f.start||'默认时间'}} ›</picker>
  <label>时长（分钟）<input type="number" value="{{f.minutes}}" data-k="minutes" bindblur="choose"/></label>
- <label>区域<input value="{{f.area}}" data-k="area" bindblur="choose"/></label>
+ <picker wx:if="{{regions[f.city]}}" range="{{regions[f.city]}}" data-k="area" data-source="districts" bindchange="choose">区域　{{f.area}} ›</picker><label wx:else>区域<input value="{{f.area}}" data-k="area" bindblur="choose"/></label>
  <picker range="{{preferences}}" data-source="preferences" data-k="priority" bindchange="choose">{{f.priority||'综合推荐'}} ›</picker>
  <label>最低星级<input type="digit" value="{{f.minStars||0}}" data-k="minStars" bindblur="choose"/></label>
  <label>最远公里<input type="digit" value="{{f.maxKm||0}}" data-k="maxKm" bindblur="choose"/></label>
@@ -48,12 +48,12 @@
  <text>{{item.reason}}</text><view>{{item.skills}} · {{item.team}}</view>
  <button data-i="{{index}}" bindtap="select">选择 · ¥{{item.fee/100}} / 次</button>
  <block wx:if="{{chosen.id===item.id}}">
- <view class="bio">
+ <view class="bio"><view class="spot">{{f.service}} · {{item.years}} 年经验 · ¥{{item.fee/100}} / 次</view>
  <view>姓名：<text class="bold">{{item.name}}</text></view>
  <view>机构：{{item.team}}</view><view>人员类型：{{item.kind}}</view>
- <view>经验：<text class="bold">{{item.years}} 年</text></view><view>评分：{{item.rating}}</view>
+ <view>评分：{{item.rating}}</view>
  <view>技能：{{item.skills}}</view><view>资质有效至：{{item.expires}}</view>
- <view>区域：{{f.city}}{{f.area}}</view><view>服务：{{f.service}}</view>
+ <view>区域：{{f.city}}{{f.area}}</view>
  <view wx:for="{{chosen.windows}}" wx:for-item="slot" wx:key="index">时间：{{slot[0]}} 至 {{slot[1]}}</view>
  <view>包含：{{item.details}}</view><view>不含：{{item.excluded}}</view>
  <view>基础单价：¥{{item.base/100}}</view><view>加急：¥{{item.extra/100}}</view><view>优惠：¥{{item.discount/100}}</view><view>合计：<text class="bold">¥{{item.fee*item.times.length/100}}</text></view>
@@ -126,6 +126,8 @@
  <input data-k="skills" bindinput="input" placeholder="技能，多个用英文逗号隔开"/>
  <input data-k="years" type="number" bindinput="input" placeholder="经验年数"/>
  <button bindtap="manage" data-op="invite">生成邀请</button></view>
+ <view class="card" wx:if="{{tab==='团队'}}"><input placeholder="姓名、城市或技能" data-k="teamQuery" bindinput="input"/><button data-delta="0" bindtap="teamPage">筛选员工</button>
+ <view class="grid"><button class="soft" data-delta="-1" bindtap="teamPage">上一页</button><button class="soft" data-delta="1" bindtap="teamPage">下一页</button></view>第 {{current+1}} / {{pages}} 页</view>
  <view class="card" wx:for="{{staff}}" wx:key="id">
  <view class="name">{{item.name}} · {{item.kind}} · {{item.online?'接单中':'已暂停'}}</view>
  <text>{{item.skills}} · {{item.review}}</text>

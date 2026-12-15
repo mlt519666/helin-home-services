@@ -16,7 +16,15 @@ const { chromium } = require('playwright-core')
     await p.mouse.move(0, 0)
     await p.locator('#toast').waitFor({ state: 'hidden' })
     await p.waitForTimeout(150)
-    await p.screenshot({ path: 'docs/' + name + '.png', fullPage: true })
+    for (let i = 0; i < 3; i++) {
+      try {
+        await p.screenshot({ path: 'docs/' + name + '.png', fullPage: true })
+        break
+      } catch (e) {
+        if (i === 2 || e.syscall !== 'open') throw e
+        await p.waitForTimeout(350)
+      }
+    }
     console.log(name)
   }
   const role = async (v) => {
@@ -51,6 +59,11 @@ const { chromium } = require('playwright-core')
     await p.click('#signUp')
     await p.selectOption('[name=kind]', 'worker')
     await shot('register')
+    await p.fill('[name=password]', '123456')
+    await p.click('.eye')
+    if ((await p.getAttribute('[name=password]', 'type')) !== 'text') throw Error('eye')
+    await p.click('.eye')
+    if ((await p.getAttribute('[name=password]', 'type')) !== 'password') throw Error('mask')
     await p.click('#signIn')
     await role('user')
     await p.waitForSelector('.cards article')
@@ -131,6 +144,22 @@ const { chromium } = require('playwright-core')
       await click(tab)
       await p.waitForFunction(() => !busy)
       await shot(file)
+      if (file === 'staff') {
+        await click('下一页')
+        await p.waitForFunction(() => pageIndex === 1)
+        await p.fill('[name=teamQuery]', '上海')
+        await click('筛选')
+        await p.waitForFunction(
+          () => pageIndex === 0 && document.querySelectorAll('.tiles article').length === 12,
+        )
+      }
+      if (file === 'cities') {
+        await p.fill('[name=catalogSearch]', '冰箱')
+        await click('查找')
+        await p.waitForFunction(
+          () => document.querySelectorAll('[data-cmd^="price:"]').length === 1,
+        )
+      }
     }
     await click('详情')
     await p.locator('dialog [data-cmd^="file:"]').first().click()
@@ -201,6 +230,29 @@ const { chromium } = require('playwright-core')
         form.service === '日常保洁',
     )
     await shot('ai-dialogue')
+    await p.setViewportSize({ width: 1150, height: 800 })
+    await p.click('.directory summary')
+    await p.selectOption('[name=category]', '家电清洁')
+    await p.screenshot({ path: 'docs/catalog.png' })
+    await p.fill('[name=keyword]', '冰箱')
+    await p.click('.options button')
+    await ready()
+    await p.selectOption('[name=city]', '上海')
+    await ready()
+    await p.waitForFunction(() => form.area === '浦东新区' && form.service === '冰箱清洗')
+    await p.fill('.search input', '上海徐汇区明天下午三点临时洗空调，预算三百元')
+    await click('AI 解析')
+    await ready()
+    await p.waitForFunction(
+      () => form.service === '空调清洗' && form.area === '徐汇区' && people.length > 0,
+    )
+    await shot('cross-city')
+    await click('换个需求示例')
+    await click('AI 解析')
+    await ready()
+    await p.waitForFunction(
+      () => form.city === '上海' && form.area === '浦东新区' && people.length > 0,
+    )
     await p.goto('http://127.0.0.1:8777/admin')
     if (!p.url().endsWith('/customer')) throw Error('role guard')
     const cookies = await p.context().cookies()
@@ -209,7 +261,7 @@ const { chromium } = require('playwright-core')
     await p.waitForURL('http://127.0.0.1:8777/')
     await p.click('#signUp')
     await p.fill('[name=username]', 'fresh_customer')
-    await p.fill('[name=password]', process.env.HELIN_QA_PASSWORD)
+    await p.fill('[name=password]', '123456')
     await p.click('#enter')
     await p.waitForURL('**/customer')
     await click('我的订单')

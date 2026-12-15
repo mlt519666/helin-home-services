@@ -91,7 +91,7 @@ const css = fs
         f,
         people,
         shown: d.orders,
-        staff: d.staff,
+        ...controller.teamChunk(d.staff),
         active: role === '1' ? d.orders.find((o) => o.state === '待审核') : null,
         analysis: '本地模型已解析，请确认条件',
         cities: ['杭州'],

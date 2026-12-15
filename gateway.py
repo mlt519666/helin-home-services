@@ -65,9 +65,12 @@ def cached_view(c, a):
             allow_nan=False,
             separators=(",", ":"),
         ).encode()
-        if len(raw) <= 1048576:
+        # A large scoped directory can exceed 1 MiB. Keep a fixed global payload budget.
+        if len(raw) <= 4 * 1024**2:
             snapshots[key] = raw
-            while len(snapshots) > 32:
+            while (
+                len(snapshots) > 32 or sum(map(len, snapshots.values())) > 32 * 1024**2
+            ):
                 snapshots.popitem(last=False)
         return raw
 

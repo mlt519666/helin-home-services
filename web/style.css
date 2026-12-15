@@ -1185,3 +1185,173 @@ dialog:has(.dossier) > .primary {
     width: 49px;
   }
 }
+
+.pw {
+  position: relative;
+  display: block;
+}
+.pw input,
+.credentials .pw input {
+  padding-right: 46px;
+  width: 100%;
+}
+.pw .eye {
+  position: absolute;
+  right: 3px;
+  top: 8px;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  color: #326357;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+dialog .pw .eye {
+  top: auto;
+  bottom: 3px;
+}
+.eye[aria-pressed='false'] .slash {
+  display: none;
+}
+.directory {
+  margin: 14px 0;
+  color: #146d57;
+  font-weight: 600;
+}
+.directory summary span {
+  color: #81521a;
+  font-size: 14px;
+}
+.paging,
+.options,
+.fits {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.options {
+  max-height: 224px;
+  overflow: auto;
+  padding: 4px;
+}
+.options button {
+  font-size: 14px;
+}
+.rank,
+.offer > div:last-child {
+  margin-left: auto;
+  text-align: right;
+}
+.rank strong {
+  color: #007356;
+  margin: 0;
+}
+.highlights,
+.offer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+.highlights {
+  justify-content: space-around;
+  text-align: center;
+  color: #50615b;
+  font-size: 13px;
+}
+.highlights > div {
+  flex: 1;
+}
+.highlights > div + div {
+  border-left: 1px solid #dae6e1;
+}
+.highlights b,
+.offer b,
+.offer small {
+  display: block;
+}
+.highlights b {
+  color: #106a54;
+  font-size: 20px;
+}
+.highlights div:nth-child(2) b {
+  color: #ac5d00;
+}
+.highlights div:last-child b {
+  color: #245788;
+}
+.offer {
+  padding: 12px 16px;
+  background: #eaf7f1;
+  color: #0a634f;
+  border-radius: 12px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+.offer strong {
+  font-size: 20px;
+}
+.offer b {
+  color: #ba4618;
+  font-size: 23px;
+}
+.dossier details {
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid #dde7e1;
+  color: #365648;
+}
+.dossier summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.fits {
+  gap: 5px;
+}
+.fits .tag {
+  margin: 0;
+}
+@media (max-width: 560px) {
+  .highlights b,
+  .offer strong {
+    font-size: 16px;
+  }
+  .rank strong {
+    font-size: 18px;
+  }
+  .offer {
+    padding: 10px;
+  }
+  .portrait {
+    gap: 7px;
+  }
+  .portrait strong {
+    margin-right: 3px;
+  }
+  .paging label {
+    max-width: 100%;
+  }
+}
+
+.sample {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.sample button,
+.sample small {
+  font-size: 13px;
+}
+.sample button {
+  padding: 8px 0;
+  font-weight: bold;
+}
+
+#screen:has([name='catalogSearch']) .scroll {
+  max-height: 365px;
+  overflow: auto;
+}

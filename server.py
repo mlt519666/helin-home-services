@@ -151,6 +151,11 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     setup()
+    if DEMO and os.getenv("HELIN_MARKET", "1") == "1":
+        from market import expand
+
+        with session() as db:
+            expand(db)
     if not DEMO and os.getenv("HELIN_ORIGIN"):
         check(
             os.environ["HELIN_ORIGIN"].startswith("https://") and transport.secure,

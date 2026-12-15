@@ -1,3 +1,20 @@
+function eye(field) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'eye'
+  button.innerHTML =
+    '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12 Q12 -3 22 12 Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>'
+  function toggle(open) {
+    field.type = open ? 'text' : 'password'
+    button.title = open ? '隐藏密码' : '显示密码'
+    button.setAttribute('aria-label', button.title)
+    button.setAttribute('aria-pressed', String(open))
+  }
+  button.onclick = () => toggle(field.type === 'password')
+  field.after(button)
+  toggle(false)
+  return toggle
+}
 function face(w) {
   const c = ['', '#b9e0d2', '#f6dfb7', '#c8def3', '#ddd2f1', '#f2cfbd'][((w.id - 1) % 5) + 1]
   const shirt = ['', '#238873', '#d78352', '#416f9b', '#8163a5', '#b95545'][((w.id - 1) % 5) + 1]
@@ -182,11 +199,63 @@ function draw() {
       '</aside><div id="screen"></div>'
   screen()
 }
+let catalogSearch = ''
+let sampleIndex = 0
+let category = '',
+  keyword = '',
+  pageIndex = 0,
+  staffSearch = ''
+function directory() {
+  const names = Object.keys(data.fees).filter(
+    (s) => (!category || data.groups[category].includes(s)) && s.includes(keyword),
+  )
+  return (
+    names
+      .map((s) =>
+        btn(
+          s + ' · ' + money(data.fees[s]),
+          'service:' + s,
+          s === form.service ? 'primary' : 'soft',
+        ),
+      )
+      .join('') || '<p>未找到服务，请更换关键词或分类。</p>'
+  )
+}
+function pageRows(rows) {
+  const filtered = rows.filter((w) =>
+    [w.name, w.city, w.team, w.skills, w.kind, w.review].join(' ').includes(staffSearch),
+  )
+  pageIndex = Math.max(0, Math.min(pageIndex, Math.ceil(filtered.length / 12) - 1))
+  return filtered.slice(pageIndex * 12, pageIndex * 12 + 12)
+}
+function pager(rows) {
+  const n = rows.filter((w) =>
+    [w.name, w.city, w.team, w.skills, w.kind, w.review].join(' ').includes(staffSearch),
+  ).length
+  pageRows(rows)
+  return (
+    '<div class="paging">' +
+    input('teamQuery', '搜索人员', staffSearch, 'search', 'placeholder="姓名 / 机构 / 技能"') +
+    btn('筛选', 'teamSearch', 'primary') +
+    btn('上一页', 'page:-1') +
+    '<small>第 ' +
+    (pageIndex + 1) +
+    ' / ' +
+    Math.max(1, Math.ceil(n / 12)) +
+    ' 页 · ' +
+    n +
+    ' 人</small>' +
+    btn('下一页', 'page:1') +
+    '</div>'
+  )
+}
 function landing() {
   main.innerHTML = `<div class="hero"><small>禾邻到家　·　智能选人</small><h1>今天，家里需要什么？</h1><p>时间、服务、经验要求，一句话告诉我们。</p></div>
  <section class="panel"><div class="search"><b>✦</b><input maxlength="180" aria-label="服务需求" value="${esc(query)}">${btn('AI 解析', 'parse', 'primary')}</div>
+ ${config.demo && Object.keys(data.fees).length > 4 ? '<div class="sample">' + btn('换个需求示例', 'example', 'link') + '<small>可修改示例，再点击 AI 解析</small></div>' : ''}
  ${info ? '<div class="explain">' + esc(info) + (lastIntent ? btn('补充上一轮条件', 'follow', 'link') : '') + '</div>' : ''}
  <div class="services">${Object.keys(data.fees)
+   .filter((s) => ['日常保洁', '深度保洁', '整理收纳', '上门做饭'].includes(s))
    .map((s, i) =>
      btn(s, 'service:' + s, form.service === s ? 'active' : '').replace(
        '>' + s + '</button>',
@@ -194,12 +263,15 @@ function landing() {
      ),
    )
    .join('')}</div>
+ <details class="directory"><summary>全部服务（${Object.keys(data.fees).length}）　<span>已选 · ${esc(form.service || '请选择')}</span></summary>
+ <div class="paging">${select('category', '分类', [['', '全部分类'], ...Object.keys(data.groups)], category)}${input('keyword', '搜索服务', keyword, 'search', 'placeholder="试试 空调、收纳"')}</div>
+ <div class="options">${directory()}</div></details>
  <div class="filters">${select(
    'city',
    '城市',
-   data.cities.filter((c) => c.live).map((c) => c.name),
+   [...(!form.city ? [''] : []), ...data.cities.filter((c) => c.live).map((c) => c.name)],
    form.city,
- )}${input('area', '区域', form.area)}${select('mode', '用工', ['', '应急', '长期'], form.mode)}${input('day', '服务日期', form.day, 'date', 'min="' + data.today + '"')}${select('period', '时段', ['', ...periods], form.period)}${input('years', '经验 ≥ 年', form.years, 'number', 'min="0"')}${input('budget', '每次上限 ¥', form.budget, 'number', 'min="0"')}${select(
+ )}${data.regions[form.city] ? select('area', '区域', [...(!form.area ? [''] : []), ...data.regions[form.city]], form.area) : input('area', '区域', form.area)}${select('mode', '用工', ['', '应急', '长期'], form.mode)}${input('day', '服务日期', form.day, 'date', 'min="' + data.today + '"')}${select('period', '时段', ['', ...periods], form.period)}${input('years', '经验 ≥ 年', form.years, 'number', 'min="0"')}${input('budget', '每次上限 ¥', form.budget, 'number', 'min="0"')}${select(
    'pet',
    '宠物',
    [
@@ -227,8 +299,9 @@ async function match() {
   const n = ++epoch,
     box = $('#results')
   people = []
-  if (!form.service || !form.mode || !form.day || !form.period) {
-    box.innerHTML = '<article class="order">请补选服务、日期、时段与用工类型。</article>'
+  if (!form.area || !form.city || !form.service || !form.mode || !form.day || !form.period) {
+    box.innerHTML =
+      '<article class="order">请补选城市、区域、服务、日期、时段与用工类型。</article>'
     return
   }
   box.textContent = '匹配档期中…'
@@ -251,7 +324,22 @@ async function match() {
     }
     people = retry ? result.filter((w) => w.id !== retry.worker) : result
     box.innerHTML =
-      `<div class="row"><h2>为你推荐 <small>· ${people.length} 人可约</small></h2><small>${esc(form.priority || '综合推荐')} · 按条件筛选</small></div><div class="cards">${people.map((w) => `<article>${person(w)}<p>${w.skills.split(',').map(tag).join('')}</p><small>匹配分 ${w.score}　·　${w.times.length} 个时段均可约</small><div class="row"><span class="price">${money(w.fee)}<small> / 次</small></span>${btn('查看详情', 'detail:' + w.id, 'link')}${btn('预约', 'book:' + w.id, 'primary')}</div></article>`).join('')}</div>` +
+      `<div class="row"><h2>为你推荐 <small>· ${people.length} 人可约</small></h2><small>${esc(form.priority || '综合推荐')} · 按条件筛选</small></div><div class="cards">${people
+        .map(
+          (w) =>
+            `<article>${person(w)}<p>${[
+              form.service,
+              ...w.skills
+                .split(',')
+                .filter((s) => s !== form.service)
+                .slice(0, 2),
+            ]
+              .map(tag)
+              .join(
+                '',
+              )}</p><small>匹配分 ${w.score}　·　${w.times.length} 个时段均可约</small><div class="row"><span class="price">${money(w.fee)}<small> / 次</small></span>${btn('查看详情', 'detail:' + w.id, 'link')}${btn('预约', 'book:' + w.id, 'primary')}</div></article>`,
+        )
+        .join('')}</div>` +
       (people.length ? '' : '<article>暂无符合全部条件的员工，请修改时间、经验或预算。</article>')
   } catch (e) {
     if (n === epoch) box.textContent = e.message
@@ -325,6 +413,7 @@ function screen() {
       body +=
         '<div class="analytics"><article><h3>服务分布</h3>' +
         data.services
+          .filter((s) => rows.some((o) => o.service === s.name))
           .map((s) => {
             let n = rows.filter((o) => o.service === s.name).length
             return `<div class="bar">${s.name}<i><b style="width:${(100 * n) / Math.max(1, rows.length)}%"></b></i>${n}</div>`
@@ -394,50 +483,65 @@ function screen() {
   if (['员工资质', '团队员工', '排班资质'].includes(tab)) {
     if (kind !== 'worker') tools += btn('邀请员工', 'invite', 'primary')
     body +=
+      (kind === 'worker' ? '' : pager(data.staff)) +
       '<div class="tiles">' +
-      data.staff
+      pageRows(data.staff)
         .map(
           (x) =>
-            `<article>${person(x)}<p>${tag(x.kind)}${tag(x.active ? (x.online ? '接单中' : '暂停') : '停用')}${tag(x.team)}</p>${esc(x.skills)}<p>资质 · ${esc(x.review)}<br><small>${esc(x.cert)} · 有效至 ${x.expires}</small></p>休息：${x.rest.join('、') || '未设置'}<div class="row">${btn('排班', 'rest:' + x.id)}${kind === 'worker' ? btn('提交资质', 'cert') + btn(x.pet ? '拒接宠物家庭' : '接受宠物家庭', 'pet') + (x.kind === '长期' ? btn(x.consent ? '关闭互通' : '同意接应急', 'consent') : '') : btn(x.active ? '停用' : '启用', 'active:' + x.id)}${admin && x.review === '待审核' ? btn('审核资质', 'verify:' + x.id, 'primary') : ''}</div></article>`,
+            `<article>${person(x)}<p>${tag(x.kind)}${tag(x.active ? (x.online ? '接单中' : '暂停') : '停用')}${tag(x.team)}${tag(x.city)}</p>${esc(x.skills)}<p>资质 · ${esc(x.review)}<br><small>${esc(x.cert)} · 有效至 ${x.expires}</small></p>休息：${x.rest.join('、') || '未设置'}<div class="row">${btn('排班', 'rest:' + x.id)}${kind === 'worker' ? btn('提交资质', 'cert') + btn(x.pet ? '拒接宠物家庭' : '接受宠物家庭', 'pet') + (x.kind === '长期' ? btn(x.consent ? '关闭互通' : '同意接应急', 'consent') : '') : btn(x.active ? '停用' : '启用', 'active:' + x.id)}${admin && x.review === '待审核' ? btn('审核资质', 'verify:' + x.id, 'primary') : ''}</div></article>`,
         )
         .join('') +
       '</div>'
   }
   if (tab === '账号管理') {
     tools += btn('新增账号', 'enroll', 'primary')
-    body = table(
-      ['姓名', '角色', '机构', '状态', '账号操作'],
-      data.accounts.map((a) => [
-        esc(a.name),
-        names[a.kind],
-        esc(a.team),
-        tag(a.active ? '正常' : '停用'),
-        a.id === 'admin'
-          ? '—'
-          : btn(a.active ? '停用' : '启用', 'active:' + a.id) + btn('重置邀请', 'reset:' + a.id),
-      ]),
-    )
+    body =
+      pager(data.accounts) +
+      table(
+        ['姓名', '角色', '机构', '状态', '账号操作'],
+        pageRows(data.accounts).map((a) => [
+          esc(a.name),
+          names[a.kind],
+          esc(a.team),
+          tag(a.active ? '正常' : '停用'),
+          a.id === 'admin'
+            ? '—'
+            : btn(a.active ? '停用' : '启用', 'active:' + a.id) + btn('重置邀请', 'reset:' + a.id),
+        ]),
+      )
   }
   if (tab === '城市服务') {
     tools += btn('新增城市', 'city', 'primary')
     body =
+      '<div class="paging">' +
+      input('catalogSearch', '城市或服务名', catalogSearch, 'search') +
+      btn('查找', 'catalogSearch', 'primary') +
+      btn('全部', 'catalogClear') +
+      '</div>' +
       table(
         ['服务城市', '接单状态', '管理'],
-        data.cities.map((c, i) => [
-          esc(c.name),
-          tag(c.live ? '已开通' : '已暂停'),
-          btn(c.live ? '暂停' : '开通', 'city:' + i),
-        ]),
+        data.cities
+          .map((c, i) =>
+            !c.name.includes(catalogSearch)
+              ? null
+              : [
+                  esc(c.name),
+                  tag(c.live ? '已开通' : '已暂停'),
+                  btn(c.live ? '暂停' : '开通', 'city:' + i),
+                ],
+          )
+          .filter(Boolean),
       ) +
       '<h2>服务与定价</h2>' +
       table(
         ['服务', '单价', '状态', '操作'],
-        data.services.map((s, i) => [
-          s.name,
-          money(s.fee),
-          tag(s.live ? '上架' : '下架'),
-          btn('修改', 'price:' + i),
-        ]),
+        data.services
+          .map((s, i) =>
+            !s.name.includes(catalogSearch)
+              ? null
+              : [s.name, money(s.fee), tag(s.live ? '上架' : '下架'), btn('修改', 'price:' + i)],
+          )
+          .filter(Boolean),
       )
   }
   if (tab === '系统设置')
@@ -526,6 +630,45 @@ async function handle(cmd) {
     o = data?.orders.find((r) => r.id === +id),
     w = data?.staff.find((r) => r.id === +id),
     self = data?.staff[0]
+  if (a === 'catalogClear' || a === 'catalogSearch') {
+    catalogSearch = a === 'catalogClear' ? '' : $('[name=catalogSearch]').value.trim()
+    return screen()
+  }
+  if (a === 'example') {
+    const cities = data.cities.filter((c) => c.live && data.regions[c.name])
+    if (!cities.length) return
+    const j = sampleIndex++,
+      city = cities[(j * 17 + 2) % cities.length].name
+    const skills = Object.keys(data.fees).slice(4)
+    const s = skills[(j * 23 + 40) % skills.length],
+      area = data.regions[city][j % 3]
+    query =
+      city +
+      area +
+      [
+        '明天下午三点临时' + s + '，预算三百元',
+        '后天上午长期' + s + '，每周一次，共四次，口碑优先',
+        '明天临时' + s + '，下午两点到四点，至少三年经验',
+        '后天晚上临时' + s + '，有猫，五公里以内',
+      ][j % 4]
+    $('.search input').value = query
+    $('.search input').focus()
+    return
+  }
+  if (a === 'page') {
+    pageIndex += Number(id)
+    return screen()
+  }
+  if (a === 'teamSearch') {
+    staffSearch = $('[name=teamQuery]').value.trim()
+    pageIndex = 0
+    return screen()
+  }
+  if (a === 'tab') {
+    staffSearch = ''
+    catalogSearch = ''
+    pageIndex = 0
+  }
   if (a === 'xAlt') {
     form.day = id
     form.period = arg
@@ -550,14 +693,20 @@ async function handle(cmd) {
     return screen()
   }
   if (a === 'payCsv') return downloadPay()
-  if (a === 'pwForm')
-    return modal(
+  if (a === 'pwForm') {
+    modal(
       '修改密码',
       input('old', '当前密码', '', 'password') +
-        input('password', '新密码（至少12位）', '', 'password'),
+        input('password', '新密码（至少6位）', '', 'password'),
       'changePw',
       '确认并退出',
     )
+    dialog.querySelectorAll('input[type=password]').forEach((field) => {
+      field.parentNode.classList.add('pw')
+      eye(field)
+    })
+    return
+  }
   if (a === 'changePw') {
     await api('password', fields())
     location.replace('/')
@@ -620,7 +769,12 @@ async function handle(cmd) {
         day: r.day,
         years: r.years,
         budget: r.budget,
-        area: r.area || form.area,
+        city: r.city ?? form.city,
+        area: r.missing.includes('唯一区域')
+          ? ''
+          : r.area ||
+            (r.city && r.city !== form.city ? data.regions[r.city]?.[0] : form.area) ||
+            '',
         pet: +r.pet,
         minutes: r.minutes,
         start: r.start,
@@ -954,6 +1108,12 @@ document.onchange = (e) => {
     filter = fields($('.refine'))
     screen()
   }
+  if (el.closest('.directory')) {
+    if (el.name !== 'category') return
+    category = el.value
+    $('.options').innerHTML = directory()
+    return
+  }
   if (el.closest('.panel') && el.name) {
     form[el.name] = [
       'pet',
@@ -968,6 +1128,10 @@ document.onchange = (e) => {
     ].includes(el.name)
       ? +el.value
       : el.value
+    if (el.name === 'city') {
+      form.area = data.regions[el.value]?.[0] || ''
+      landing()
+    }
     if (el.name === 'period') form.start = ''
     if (el.name === 'mode') {
       form.until = ''
@@ -980,6 +1144,10 @@ document.onchange = (e) => {
   }
 }
 document.oninput = (e) => {
+  if (e.target.name === 'keyword') {
+    keyword = e.target.value.trim()
+    $('.options').innerHTML = directory()
+  }
   if (e.target.closest('.search')) query = e.target.value
 }
 document.onkeydown = (e) => {

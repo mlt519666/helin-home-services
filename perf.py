@@ -11,6 +11,11 @@ def probe():
 
     assert domain.DEMO and not Path(domain.DB).exists()
     seed()
+    if "--market" in sys.argv:
+        import market
+
+        with domain.session() as db:
+            market.expand(db)
     with domain.session() as c:
         for i in range(110):
             key = c.execute(
@@ -73,6 +78,17 @@ def probe():
             return 0, round((time.perf_counter() - start) * 1000, 2)
 
     report = {}
+    if "--market" in sys.argv:
+        import gateway
+
+        with domain.session() as c:
+            report["adminBytes"] = len(
+                json.dumps(
+                    gateway.handle("view", {}, admin),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                ).encode()
+            )
     for op, n, parallel in [("view", 60, 10), ("book", 50, 50)]:
         gate = threading.Barrier(parallel)
 
@@ -128,4 +144,8 @@ if __name__ == "__main__":
     else:
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, DEMO_DB=str(Path(tmp) / "bench.db"), HELIN_DEMO="1")
-            subprocess.run([sys.executable, __file__, "--child"], env=env, check=True)
+            subprocess.run(
+                [sys.executable, __file__, "--child", *sys.argv[1:]],
+                env=env,
+                check=True,
+            )

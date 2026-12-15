@@ -143,10 +143,14 @@ def staff(c, a):
             a,
         )
     ]
+    index = {w["id"]: w for w in rows}
     for w in rows:
-        w["rest"] = [
-            x[0] for x in c.execute("SELECT slot FROM rest WHERE worker=?", (w["id"],))
-        ]
+        w["rest"] = []
+    if rows:
+        for row in c.execute(
+            "SELECT r.* FROM rest r JOIN workers w ON w.id=r.worker WHERE " + where, a
+        ):
+            index[row["worker"]]["rest"].append(row["slot"])
     return rows
 
 

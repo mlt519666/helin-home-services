@@ -1,7 +1,26 @@
 const $ = (s) => document.querySelector(s),
   form = $('#account')
+function eye(field) {
+  const button = document.createElement('button')
+  button.type = 'button'
+  button.className = 'eye'
+  button.innerHTML =
+    '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 12 Q12 -3 22 12 Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M3 3L21 21"/></svg>'
+  function toggle(open) {
+    field.type = open ? 'text' : 'password'
+    button.title = open ? '隐藏密码' : '显示密码'
+    button.setAttribute('aria-label', button.title)
+    button.setAttribute('aria-pressed', String(open))
+  }
+  button.onclick = () => toggle(field.type === 'password')
+  field.after(button)
+  toggle(false)
+  return toggle
+}
+const reveal = eye(form.password)
 let signup = false
 function mode(v) {
+  reveal(false)
   signup = v
   $('#signUp').classList.toggle('selected', v)
   $('#signIn').classList.toggle('selected', !v)
