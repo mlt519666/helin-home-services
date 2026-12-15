@@ -17,6 +17,9 @@ def backup(source, target):
     ):
         a.backup(b)
         b.execute("DELETE FROM sessions")
+        b.execute("DELETE FROM invitations")
+        b.execute("UPDATE accounts SET secret=NULL WHERE secret IS NOT NULL")
+        b.execute("DELETE FROM parts")
         b.commit()
         if (
             b.execute("pragma integrity_check").fetchone()[0] != "ok"

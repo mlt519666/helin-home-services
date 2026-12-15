@@ -1,8 +1,32 @@
-# 禾邻家政 · 本地联调版 v0.3
+# 禾邻家政 · 统一登录与四端工作区 v0.4
 
 微信顾客、员工、机构负责人共用一套原生小程序，平台人员使用 Web 管理后台。浏览器也提供三个业务角色的演示工作区。中文分类器、资格过滤、预约和收入记录在本机运行，无需在线 AI 密钥。
 
 [快速启动](#快速启动) ｜ [账号与配置](docs/06-账号与配置.md) ｜ [需求](docs/01-需求规格.md) ｜ [产品 PRD](docs/02-PRD.md) ｜ [开发设计](docs/03-开发设计.md) ｜ [API 与 ER 图](docs/04-接口与数据.md) ｜ [部署和测试](docs/05-部署与验证.md) ｜ [范围核对](docs/07-四端验收矩阵.md)
+
+## 统一登录，按身份进入独立工作区
+
+[入口与权限、AI 评分、安全和性能对照报告](docs/09-身份安全与性能.md)
+
+![统一登录](docs/login.png)
+
+|注册|人员详情|
+|---|---|
+|![注册身份和邀请](docs/register.png)|![人员介绍与服务费用](docs/profile.png)|
+
+客户、员工、机构负责人和管理员分别进入 /customer、/worker、/agency、/admin。后端校验身份与资源范围，工作台内不再提供角色切换。用户自行设定密码，员工与管理人员使用一次性邀请激活。网页与原生微信小程序共用身份验证接口。
+
+### 每位员工都有自己的排班日历和工资表
+
+应急员工按服务日查看订单、休息和计件，长期员工还可查看出勤、加班和工资单。点击日期看当天明细，网页可导出 CSV。负责人按机构范围查看，平台可选所有员工。
+
+![个人月历与计件表](docs/worker-month.png)
+
+![排班与资质操作按钮](docs/worker-tools.png)
+
+### 本机 HTTP 验证
+
+120 个合成订单，10 并发读取同一管理员视图，各版本 3 轮。新版 P95 为 112.47–143.75 ms，旧版为 693.55–1177.73 ms。新版每轮 50 个不同身份争同一档期，返回 1 次成功和 49 次预期冲突。见[逐轮数据与测量限制](docs/09-身份安全与性能.md)，不构成生产容量保证。
 
 ![禾邻家政网页端，解析一句话后筛选可约人员](docs/home.png)
 
@@ -40,20 +64,21 @@
 
 ## 快速启动
 
-Python 3.12，业务运行只使用标准库。Windows 可双击 **start.cmd**。想直接查看有样例订单的后台，可在项目根目录的 PowerShell 使用以下命令。
+Windows + Python 3.12。业务运行不需要第三方包。双击 **start.cmd** 后，打开 [统一登录](http://127.0.0.1:8795/)。也可使用 PowerShell：
 
 ```powershell
-$env:DEMO_DB='helin-showcase-v3.db'
+$env:DEMO_DB='helin-showcase-v4.db'
 if (!(Test-Path $env:DEMO_DB)) { python fixture.py }
+python demo_access.py
 python server.py
 ```
 
-打开 [本机演示](http://127.0.0.1:8785/)，右上角切换角色。直接运行 python server.py 使用 helin-v3.db，初始有示例人员，无订单。fixture.py 只向新文件写入虚构样例，已有文件会拒绝覆盖。**演示模式允许任意切换角色，不得使用真实资料或公开端口。** 非演示模式使用独立数据文件和密钥登录。
+**首次激活**　普通顾客可自行注册。体验已有数据请双击本机生成的 activate-local.html，选择样例身份并设置用户名、密码。每个邀请仅一次有效，24 小时过期。重新执行 python demo_access.py 会替换尚未使用的本机邀请。请保持同一 DEMO_DB 设置。此文件不随仓库或压缩包分发，不要转发。无默认密码。
 
-1. 顾客输入“明天下午临时打扫卫生，至少三年经验”，点击 AI 解析，选择林晓梅并确认预约。
-2. 切换林晓梅，订单管理中依次接单、到达、开工。打开详情上传 [示例完工单](tests/sample.png)，填写说明提交完工。
-3. 管理后台进入材料审核，预览文件后通过。切换青禾负责人，在团队和收入界面核对。
-4. 顾客可对已完成订单申诉。平台受理后填写裁决和冲正金额，办结后检查收入对账。系统只记账，未连接支付或银行网络。
+1. 用顾客登录，输入“明天下午临时打扫卫生，至少三年经验”。查看详情，核对时间、经验、包含项目和总价后确认预约。
+2. 退出并以对应员工账号登录，依次接单、到达、开工，上传[样例凭单](tests/sample.png)并提交完工。
+3. 平台管理账号在材料审核中查看附件和通过。机构负责人在员工日历、分佣明细中核对。并行演示请用相互独立的浏览器配置文件。
+4. 顾客提交售后。平台受理和裁决后查看退款中心和冲正记录。只模拟渠道回执，不转移真实资金。
 
 ## 微信小程序
 
@@ -107,7 +132,8 @@ python server.py
 
 |目录 / 文件|维护内容|
 |---|---|
-|[server.py](server.py)|HTTP、微信登录适配、令牌签发与校验|
+|[server.py](server.py)|HTTP 与独立工作区入口|
+|[access.py](access.py)、[gateway.py](gateway.py)、[transport.py](transport.py)|身份、访问控制、快照和并发限制|
 |[intelligence.py](intelligence.py)、[evaluate.py](evaluate.py)|字符特征、分类、字段提取、评分及合成回归集|
 |[domain.py](domain.py)、[operations.py](operations.py)|预约、权限、状态机、材料、财务和管理操作|
 |[schema.sql](schema.sql)、[backup.py](backup.py)|表、约束和可验证备份|
@@ -119,8 +145,8 @@ python server.py
 
 ## 验收与边界
 
-2026-12-15，53 项自动测试、100 条合成回归样本、2/10/50 主体同档竞争、本地 Chrome 交易链、WXML/WXSS 编译、模拟微信控制器与 HTTP 联调已执行。测试条件、失败记录和复现步骤见 [验证手册](docs/05-部署与验证.md)。没有真机、支付渠道、公网压测、模型盲测或生产部署结论。
+2026-12-15，67 项自动测试、100 条合成回归样本、2/10/50 主体同档竞争、本地 Chrome 交易链、WXML/WXSS 编译、模拟微信控制器与 HTTP 联调已执行。测试条件、失败记录和复现步骤见 [验证手册](docs/05-部署与验证.md)。没有真机、支付渠道、公网压测、模型盲测或生产部署结论。
 
 可在本地验证长期合同参数、跨日班次、月薪、机构分佣、模拟退款和附件初审。真实业务费率、考勤制度、地图路线、资质真伪、支付渠道、内容扫描和资料保留策略仍需确认。服务端当前为本机 SQLite 单写与 HTTP 标准库实现。私有部署上线前须完成认证加固、HTTPS、媒体与容量验证。
 
-本次补充了[累计分配与回执重放案例](https://github.com/mlt519666/engineering-playbook/blob/9bcb08d81ea566dd651a4232d7e0658384835c5a/cases/monotone-allocation.md)。前版经验追溯见 [工程经验库的匿名案例](https://github.com/mlt519666/engineering-playbook/blob/1641b6081ae5406bd2a1af0203dd74b7162be2ff/cases/local-workflow-matrix.md)。仅抽取通用验证方法。项目仓库保持私有，未授予对外发布或宣传许可。
+本轮记录了[HTTP 入口与字段权限复测](https://github.com/mlt519666/engineering-playbook/blob/822046d2d339574e97064d430c6a89315a16c6a7/cases/scoped-dashboard-http.md)。前版补充了[累计分配与回执重放案例](https://github.com/mlt519666/engineering-playbook/blob/9bcb08d81ea566dd651a4232d7e0658384835c5a/cases/monotone-allocation.md)。前版经验追溯见 [工程经验库的匿名案例](https://github.com/mlt519666/engineering-playbook/blob/1641b6081ae5406bd2a1af0203dd74b7162be2ff/cases/local-workflow-matrix.md)。仅抽取通用验证方法。项目仓库保持私有，未授予对外发布或宣传许可。

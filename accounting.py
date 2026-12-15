@@ -15,10 +15,12 @@ def balance(c, i):
     t = get(c, "SELECT * FROM terms WHERE oid=?", i)
     gross = get(c, "SELECT coalesce(sum(cents),0) n FROM ledger WHERE oid=?", i)["n"]
     paid = get(c, "SELECT cents FROM payouts WHERE oid=?", i).get("cents", 0)
+    return amounts(t, gross, paid, many(c, "SELECT * FROM settlements WHERE oid=?", i))
+
+
+def amounts(t, gross, paid, rows):
     portions = split(gross, t)
-    settlements = {
-        r["party"]: r for r in many(c, "SELECT * FROM settlements WHERE oid=?", i)
-    }
+    settlements = {r["party"]: r for r in rows}
     for p, v in list(portions.items()):
         r = settlements.get(p, {})
         portions[p + "Paid"] = r.get("cents", paid if p == "worker" else 0)
@@ -193,20 +195,7 @@ def settle(c, a, d):
     return {}
 
 
-def enrich(c, a, o):
-    i = o["id"]
-    o["cases"] = many(c, "SELECT * FROM disputes WHERE oid=? ORDER BY id", i)
-    o["returns"] = many(c, "SELECT * FROM returns WHERE oid=? ORDER BY caseid", i)
-    o["arrangement"] = get(c, "SELECT * FROM terms WHERE oid=?", i)
-    o["rework"] = many(c, "SELECT * FROM rework WHERE parent=? OR child=?", i, i)
-    o["draft"] = get(
-        c,
-        "SELECT body FROM saved WHERE owner=? AND oid=? AND rev=?",
-        a["id"],
-        i,
-        o["rev"],
-    ).get("body", "")
-    b = balance(c, i)
+def enrich(a, o, b):
     if o["state"] == "已办结" and b["net"] > 0:
         o["ops"] = ["复议"] if a["kind"] == "user" else []
     if not o["fee"] and a["kind"] == "user" and o["state"] == "已完成":

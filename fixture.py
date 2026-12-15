@@ -2,6 +2,7 @@
 
 from pathlib import Path
 from server import *
+import demo_access
 import base64
 
 
@@ -13,7 +14,7 @@ def seed():
     def call(w, op, **d):
         w = str(w)
         if w not in tokens:
-            tokens[w] = dispatch("login", dict(role=w))["token"]
+            tokens[w] = demo_access.session_for(w)
         return dispatch(op, d, tokens[w])
 
     call("admin", "policy", team="青禾", agency=1200, platform=500)
@@ -136,3 +137,5 @@ def seed():
 
 if __name__ == "__main__":
     seed()
+    if os.getenv("HELIN_QA_PASSWORD"):
+        demo_access.provision(True)

@@ -41,8 +41,7 @@ const table = (heads, rows) =>
   `<div class="scroll"><table><thead><tr>${cols(heads)}</tr></thead><tbody>${rows.map((row) => '<tr>' + row.map((v) => '<td>' + v + '</td>').join('') + '</tr>').join('')}</tbody></table>${rows.length ? '' : '<p class="empty">暂无记录</p>'}</div>`
 const periods = ['上午', '下午', '晚上'],
   names = { user: '顾客', admin: '管理后台', lead: '团队', worker: '员工' }
-let token = sessionStorage.token || '',
-  data,
+let data,
   config,
   kind,
   tab,
@@ -65,12 +64,18 @@ const toast = (t) => {
 async function api(op, d = {}) {
   const r = await fetch('/api/' + encodeURIComponent(op), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Helin-Web': '1',
+      'X-Helin-Actor': data?.me.id || '',
+    },
     body: JSON.stringify(d),
   })
   if (r.status === 401) {
-    sessionStorage.removeItem('token')
-    location.reload()
+    main.replaceChildren()
+    dialog.close()
+
+    location.replace('/')
   }
   if (op === 'file' && r.ok) return r.blob()
   const x = await r.json()
@@ -98,43 +103,9 @@ function fields(root = dialog) {
     ]),
   )
 }
-async function login(d) {
-  const x = await api('login', d)
-  sessionStorage.token = token = x.token
-  retry = null
-  tab = ''
-  form = null
-  lastIntent = null
-  selectedWorker = ''
-  calendarMonth = ''
-  filter = {}
-  info = ''
-  pending = null
-  query = '明天下午临时打扫卫生，至少三年经验'
-  await refresh()
-}
 async function init() {
   config = await api('init')
-  if (token) return refresh()
-  if (config.demo) return login({ role: config.roles[0].id })
-  $('#role').hidden = true
-  main.innerHTML =
-    '<article><h2>登录禾邻</h2>' +
-    input('secret', '登录密钥', '', 'password') +
-    btn('登录', 'login', 'primary') +
-    '</article>'
-}
-function roleMenu() {
-  $('#role').hidden = !config.demo
-  $('#role').innerHTML = config.roles
-    .map(
-      (a) =>
-        `<option value="${a.id}" ${a.id === data.me.id ? 'selected' : ''}>${names[a.kind]} · ${esc(a.name)}</option>`,
-    )
-    .join('')
-  $('footer').textContent = config.demo
-    ? '禾邻家政 · 本地演示身份可切换，请使用虚构资料'
-    : '禾邻家政 · 私有工作区'
+  await refresh()
 }
 async function refresh() {
   const n = ++epoch
@@ -142,7 +113,7 @@ async function refresh() {
   if (n !== epoch) return
   data = result
   kind = data.me.kind
-  roleMenu()
+  showIdentity()
   dialog.close()
   if (!tab) tab = kind === 'user' ? '找服务' : '总览'
   if (!form)
@@ -168,6 +139,7 @@ function draw() {
       '订单管理',
       '材料审核',
       '售后维权',
+      '员工日历',
       '员工资质',
       '账号管理',
       '城市服务',
@@ -178,8 +150,15 @@ function draw() {
       '系统设置',
       '操作日志',
     ],
-    lead: ['总览', '订单管理', '团队员工', '排班薪资', '收入对账', '分佣明细'],
-    worker: ['总览', '订单管理', '排班资质', '排班薪资', '收入对账'],
+    lead: ['总览', '订单管理', '团队员工', '员工日历', '排班薪资', '收入对账', '分佣明细'],
+    worker: [
+      '总览',
+      '订单管理',
+      '我的排班与工资',
+      '排班资质',
+      ...(data.staff[0]?.kind === '长期' ? ['排班薪资'] : []),
+      '收入对账',
+    ],
     user: ['找服务', '我的订单'],
   }[kind]
   const menu = tabs.map((t) => btn(t, 'tab:' + t, t === tab ? 'active' : '')).join('')
@@ -241,7 +220,7 @@ function landing() {
        ) + input('count', '次数', form.count, 'number', 'min="1" max="31"')
      : ''
  }${btn('⚡ 紧急呼叫', 'urgent', 'urgent')}</div>
- <details class="prefs" ${form.start || form.until ? 'open' : ''}><summary>具体时间、服务时长和周期安排</summary><div class="filters">${input('start', '开始时间', form.start, 'time')}${input('minutes', '服务分钟', form.minutes || 120, 'number')}${form.mode === '长期' ? input('until', '截止日（优先于次数）', form.until, 'date') + input('week', '工作日 1–7', form.week || '12345') + input('monthly', '月预算 ¥', form.monthly || 0, 'number') : ''}</div></details>
+ <details class="prefs" ${form.start || form.until ? 'open' : ''}><summary>时间、偏好与周期安排</summary><div class="filters">${select('priority', '排序偏好', ['综合推荐', '距离优先', '经验优先', '口碑优先', '熟悉优先'], form.priority) + input('minStars', '最低星级', form.minStars || 0, 'number', 'step=".1" min="0" max="5"') + input('maxKm', '最远 km', form.maxKm || 0, 'number', 'min="0" step=".1"') + input('start', '开始时间', form.start, 'time')}${input('minutes', '服务分钟', form.minutes || 120, 'number')}${form.mode === '长期' ? input('until', '截止日（优先于次数）', form.until, 'date') + input('week', '工作日 1–7', form.week || '12345') + input('monthly', '月预算 ¥', form.monthly || 0, 'number') : ''}</div></details>
  <small>预算填 0 表示不限。修改条件后自动匹配，发单前请核对。</small></section><div id="results"></div>`
 }
 async function match() {
@@ -272,7 +251,7 @@ async function match() {
     }
     people = retry ? result.filter((w) => w.id !== retry.worker) : result
     box.innerHTML =
-      `<div class="row"><h2>为你推荐 <small>· ${people.length} 人可约</small></h2><small>综合距离、评分与经验排序</small></div><div class="cards">${people.map((w) => `<article>${person(w)}<p>${w.skills.split(',').map(tag).join('')}</p><small>匹配分 ${w.score}　·　${w.times.length} 个时段均可约</small><div class="row"><span class="price">${money(w.fee)}<small> / 次</small></span>${btn('查看详情', 'detail:' + w.id, 'link')}${btn('预约', 'book:' + w.id, 'primary')}</div></article>`).join('')}</div>` +
+      `<div class="row"><h2>为你推荐 <small>· ${people.length} 人可约</small></h2><small>${esc(form.priority || '综合推荐')} · 按条件筛选</small></div><div class="cards">${people.map((w) => `<article>${person(w)}<p>${w.skills.split(',').map(tag).join('')}</p><small>匹配分 ${w.score}　·　${w.times.length} 个时段均可约</small><div class="row"><span class="price">${money(w.fee)}<small> / 次</small></span>${btn('查看详情', 'detail:' + w.id, 'link')}${btn('预约', 'book:' + w.id, 'primary')}</div></article>`).join('')}</div>` +
       (people.length ? '' : '<article>暂无符合全部条件的员工，请修改时间、经验或预算。</article>')
   } catch (e) {
     if (n === epoch) box.textContent = e.message
@@ -482,6 +461,7 @@ function screen() {
       ['时间', '操作者', '操作', '参数或订单号'],
       data.audit.map((m) => [stamp(m.at), esc(m.actor), esc(m.action), esc(m.detail)]),
     )
+  if (['员工日历', '我的排班与工资'].includes(tab)) body = calendarPanel()
   body += extraPanel(rows)
   $('#screen').innerHTML =
     '<div class="row"><h2>' + (titles[tab] || tab) + '</h2><div>' + tools + '</div></div>' + body
@@ -503,7 +483,8 @@ function detail(o) {
  <div class="row">${o.ops.map((x) => btn(x, 'op:' + o.id + ':' + x, 'primary')).join('')}</div>
  ${kind === 'user' && o.retry ? (o.attempt < 3 ? btn('重新选人', 'retry:' + o.id) : '已连续邀请三次') + (!o.support.oid ? btn('转人工', 'support:' + o.id) : '已提交人工协调') : ''}
  ${kind === 'admin' && o.support.oid && !o.support.done ? btn('答复协调', 'resolve:' + o.id) : ''}
- ${extraDetails(o)}<h4>服务与售后材料</h4>${o.media.map((m, i) => btn('v' + m.rev + ' · ' + (m.mime.startsWith('video') ? '视频' : '图片') + (i + 1), 'file:' + m.id) + (attach && m.owner === data.me.id && m.rev === o.rev ? btn('移除', 'remove:' + o.id + ':' + m.id, 'link') : '')).join('') || '暂无附件'}
+ ${extraDetails(o)}${o.rating?.stars ? '<p>顾客评价：' + o.rating.stars + ' 星　' + esc(o.rating.comment) + '</p>' : kind === 'user' && o.fee && ['已完成', '已办结'].includes(o.state) ? btn('评价服务', 'reviewService:' + o.id) : ''}
+ <h4>服务与售后材料</h4>${o.media.map((m, i) => btn('v' + m.rev + ' · ' + (m.mime.startsWith('video') ? '视频' : '图片') + (i + 1), 'file:' + m.id) + (attach && m.owner === data.me.id && m.rev === o.rev ? btn('移除', 'remove:' + o.id + ':' + m.id, 'link') : '')).join('') || '暂无附件'}
  ${attach ? '<input type="file" accept="image/png,image/jpeg,video/mp4" data-upload="' + o.id + '">' : ''}
  <h4>订单会话与时间线</h4><div class="thread" data-order="${o.id}">${o.msgs.map((m) => '<p><small>' + esc(m.sender) + ' · ' + stamp(m.at) + '</small><br>' + esc(m.body) + '</p>').join('')}</div>
  ${input('body', '发送消息', o.draft, 'text', 'maxlength="300"')}${btn('存草稿', 'xDraft:' + o.id)}${btn('发送', 'chat:' + o.id, 'primary')}`,
@@ -553,7 +534,36 @@ async function handle(cmd) {
     return match()
   }
   if (a.startsWith('x')) return advanced(a, id, arg)
-  if (a === 'login') return login(fields(main))
+  if (a === 'reviewService')
+    return confirmAction(
+      '评价服务',
+      'rate',
+      { id: o.id },
+      input('stars', '星级（1–5）', 5, 'number') + input('comment', '评价内容'),
+    )
+  if (a === 'day') {
+    dayPick = id
+    return screen()
+  }
+  if (a === 'monthNow') {
+    monthPick = dayPick = ''
+    return screen()
+  }
+  if (a === 'payCsv') return downloadPay()
+  if (a === 'pwForm')
+    return modal(
+      '修改密码',
+      input('old', '当前密码', '', 'password') +
+        input('password', '新密码（至少12位）', '', 'password'),
+      'changePw',
+      '确认并退出',
+    )
+  if (a === 'changePw') {
+    await api('password', fields())
+    location.replace('/')
+    return
+  }
+
   if (a === 'close') return dialog.close()
   if (a === 'tab' || a === 'metric') {
     retry = null
@@ -617,6 +627,9 @@ async function handle(cmd) {
         step: r.step,
         count: r.count,
         monthly: r.monthly || 0,
+        priority: r.priority,
+        minStars: r.minStars,
+        maxKm: r.maxKm,
         until: '',
         week: '12345',
       }
@@ -644,40 +657,11 @@ async function handle(cmd) {
   if (a === 'detail' || a === 'book') {
     const x = people.find((w) => w.id === +id)
     if (!x) return
+    if (a === 'detail')
+      return modal('人员详情', profile(x), 'book:' + x.id, '下一步 · 填写预约信息')
     modal(
-      a === 'book' ? '确认预约' : '人员详情',
-      person(x) +
-        '<p>' +
-        esc(x.team) +
-        ' · ' +
-        x.kind +
-        ' · ' +
-        x.skills +
-        '<br>' +
-        x.reason +
-        '</p><p>' +
-        esc(form.city + form.area) +
-        ' · ' +
-        form.service +
-        ' · ' +
-        form.mode +
-        '<br>' +
-        esc(
-          x.windows.map((v) => v[0].replace('T', ' ') + ' 至 ' + v[1].replace('T', ' ')).join('、'),
-        ) +
-        '<br>' +
-        esc(x.details) +
-        ' · 不含 ' +
-        esc(x.excluded) +
-        '<br>基础 ' +
-        money(x.base) +
-        ' · 加急 ' +
-        money(x.extra) +
-        ' · 优惠 ' +
-        money(x.discount) +
-        '<br>合计 ' +
-        money(x.fee * x.times.length) +
-        ' · 接单前免费取消</p>' +
+      '确认预约',
+      profile(x) +
         input(
           'contact',
           '联系人与联系方式',
@@ -898,7 +882,7 @@ async function handle(cmd) {
 async function guard(fn) {
   if (busy) return
   busy = true
-  $('#role').disabled = true
+
   try {
     await fn()
   } catch (e) {
@@ -906,7 +890,6 @@ async function guard(fn) {
     else toast(e.message)
   } finally {
     busy = false
-    $('#role').disabled = false
   }
 }
 document.onclick = (e) => {
@@ -915,8 +898,8 @@ document.onclick = (e) => {
   if (e.target.id === 'logout')
     guard(async () => {
       await api('logout')
-      sessionStorage.removeItem('token')
-      location.reload()
+
+      location.replace('/')
     })
 }
 dialog.onclose = () => {
@@ -925,11 +908,13 @@ dialog.onclose = () => {
 }
 document.onchange = (e) => {
   const el = e.target
-  if (el.id === 'role')
-    return guard(async () => {
-      await api('logout')
-      await login({ role: el.value })
-    })
+  if (el.closest('.workerFilter')) {
+    if (el.name === 'staffId') workerPick = el.value
+    if (el.name === 'payPeriod') monthPick = el.value
+    dayPick = ''
+    screen()
+    return
+  }
   if (el.dataset.upload && el.files[0])
     return guard(async () => {
       const o = data.orders.find((x) => x.id === +el.dataset.upload)
@@ -970,9 +955,17 @@ document.onchange = (e) => {
     screen()
   }
   if (el.closest('.panel') && el.name) {
-    form[el.name] = ['pet', 'step', 'years', 'budget', 'count', 'monthly', 'minutes'].includes(
-      el.name,
-    )
+    form[el.name] = [
+      'pet',
+      'step',
+      'years',
+      'budget',
+      'count',
+      'monthly',
+      'minutes',
+      'maxKm',
+      'minStars',
+    ].includes(el.name)
       ? +el.value
       : el.value
     if (el.name === 'period') form.start = ''
@@ -995,7 +988,7 @@ document.onkeydown = (e) => {
 setInterval(async () => {
   if (
     tab === '找服务' ||
-    !token ||
+    !data ||
     busy ||
     dialog.open ||
     document.hidden ||

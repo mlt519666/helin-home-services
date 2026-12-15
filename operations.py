@@ -1,48 +1,115 @@
 from domain import *
-import base64, extensions, accounting
+import base64, extensions, accounting, access
 
 
 def view(c, a):
-    orders = []
-    for o in many(c, JOIN + "ORDER BY o.id DESC"):
-        if not allowed(a, o):
-            continue
+    where = {
+        "user": ("o.client=?", [a["id"]]),
+        "worker": ("o.worker=?", [a["id"]]),
+        "lead": ("coalesce(t.team,w.team)=?", [a["team"]]),
+        "admin": ("1", []),
+    }
+    condition, args = where[a["kind"]]
+    orders = many(c, JOIN + "WHERE " + condition + " ORDER BY o.id DESC", *args)
+    from collections import defaultdict
+
+    cache = defaultdict(lambda: defaultdict(list))
+    for offset in range(0, len(orders), 400):
+        ids = [o["id"] for o in orders[offset : offset + 400]]
+        marks = ",".join("?" for _ in ids)
+        for table in [
+            "ratings",
+            "prefs",
+            "claims",
+            "terms",
+            "support",
+            "ledger",
+            "settlements",
+            "returns",
+            "disputes",
+            "payouts",
+            "media",
+            "receipts",
+            "saved",
+            "messages",
+            "rework",
+            "reallocations",
+        ]:
+            cols = {
+                "media": "id,mime,owner,rev,at,oid",
+                "messages": "m.*,coalesce(u.name,'系统') sender",
+            }.get(table, "*")
+            source = (
+                "messages m LEFT JOIN accounts u ON m.author=u.id"
+                if table == "messages"
+                else table
+            )
+            key = "parent" if table in ("rework", "reallocations") else "oid"
+            cond = f"{key} IN ({marks})"
+            params = ids
+            if table == "rework":
+                cond += f" OR child IN ({marks})"
+                params = ids + ids
+            if table == "receipts":
+                cond += " AND actor=?"
+                params = ids + [a["id"]]
+            if table == "saved":
+                cond += " AND owner=?"
+                params = ids + [a["id"]]
+            suffix = {
+                "messages": " ORDER BY m.id",
+                "returns": " ORDER BY caseid",
+                "media": " ORDER BY id",
+                "disputes": " ORDER BY id",
+                "ledger": " ORDER BY id",
+            }.get(table, "")
+            for r in many(
+                c, f"SELECT {cols} FROM {source} WHERE {cond}" + suffix, *params
+            ):
+                cache[r[key]][table].append(r)
+                if table == "rework" and r["child"] in ids:
+                    cache[r["child"]][table].append(r)
+    for o in orders:
         i = o["id"]
-        if (
-            a["kind"] == "lead"
-            or a["kind"] == "worker"
+        if a["kind"] == "lead" or (
+            a["kind"] == "worker"
             and o["state"] not in ("待上门", "已到达", "服务中", "取消申请")
         ):
-            for k in ["contact", "address", "lat", "lng"]:
-                o.pop(k)
-        o["msgs"] = many(
-            c,
-            "SELECT m.id,m.author,coalesce(a.name,'系统') sender,m.body,m.at FROM messages m LEFT JOIN accounts a ON a.id=m.author WHERE m.oid=? ORDER BY m.id",
-            i,
-        )
-        last = get(
-            c, "SELECT last FROM receipts WHERE oid=? AND actor=?", i, a["id"]
-        ).get("last", 0)
+            for private in ("address", "contact", "lat", "lng"):
+                o.pop(private, None)
+        bag = cache[i]
+
+        def single(k):
+            return bag[k][0] if bag[k] else {}
+
+        o["msgs"] = bag["messages"]
+        last = single("receipts").get("last", 0)
         o["unread"] = sum(m["id"] > last and m["author"] != a["id"] for m in o["msgs"])
-        o["prefs"] = get(c, "SELECT years,budget,pet FROM prefs WHERE oid=?", i)
+        o["prefs"] = single("prefs")
         o["retry"] = (
             o["mode"] == "应急"
             and o["state"] in ("已拒单", "已超时")
-            and not get(c, "SELECT child FROM reallocations WHERE parent=?", i)
+            and not bag["reallocations"]
         )
         o["attempt"] = len(chain(c, i)) if o["retry"] else 0
-        o["support"] = get(c, "SELECT * FROM support WHERE oid=?", i)
-        o["paid"] = get(c, "SELECT * FROM payouts WHERE oid=?", i).get("cents", 0)
+        o["support"] = single("support")
+        o["paid"] = single("payouts").get("cents", 0)
         o["ops"] = OPS[a["kind"]].get(o["state"], [])
-        o["media"] = many(
-            c, "SELECT id,mime,owner,rev,at FROM media WHERE oid=? ORDER BY id", i
+        o["media"] = bag["media"]
+        o["ledger"] = bag["ledger"]
+        o["cents"] = sum(r["cents"] for r in o["ledger"])
+        o["claim"] = single("claims")
+        o["rating"] = single("ratings")
+        o["cases"] = bag["disputes"]
+        o["returns"] = bag["returns"]
+        o["arrangement"] = single("terms")
+        o["rework"] = bag["rework"]
+        draft = single("saved")
+        o["draft"] = draft["body"] if draft.get("rev") == o["rev"] else ""
+        b = accounting.amounts(
+            o["arrangement"], o["cents"], o["paid"], bag["settlements"]
         )
-        o["ledger"] = many(c, "SELECT * FROM ledger WHERE oid=?", i)
-        o["cents"] = sum(x["cents"] for x in o["ledger"])
-        o["frozen"] = o["cents"] if o["state"] in ("售后中", "处理中") else 0
-        o["claim"] = get(c, "SELECT * FROM claims WHERE oid=?", i)
-        accounting.enrich(c, a, o)
-        orders.append(o)
+        accounting.enrich(a, o, b)
     services = many(c, "SELECT * FROM services")
     admin = a["kind"] == "admin"
     return dict(
@@ -116,6 +183,7 @@ def manage(c, a, op, d):
             (str(i), name, team, sha(code)),
         )
         log(c, actor, op, i)
+        access.invite(c, str(i), code)
         return dict(code=code, id=i)
     if op == "enroll":
         check(admin, "无权限", 403)
@@ -134,6 +202,7 @@ def manage(c, a, op, d):
             ),
         )
         log(c, actor, op, ident)
+        access.invite(c, ident, code)
         return dict(code=code, id=ident)
     if op in ("switch", "consent", "pet"):
         check(k == "worker", "无权限", 403)
@@ -173,6 +242,8 @@ def manage(c, a, op, d):
         )
     elif op == "cert":
         check(k == "worker", "无权限", 403)
+        if not DEMO:
+            check(d.get("base64"), "请上传凭证图片供机构与平台核验")
         until = date.fromisoformat(string(d.get("expires"), 10))
         check(until >= day(), "证件已过期")
         c.execute(
@@ -188,7 +259,12 @@ def manage(c, a, op, d):
                 if raw.startswith(bytes.fromhex("ffd8ff"))
                 else ""
             )
-            check(mime and len(raw) <= 5 * 1024**2, "资质仅支持5MB内PNG/JPG")
+            import attachments
+
+            check(
+                mime and len(raw) <= 5 * 1024**2 and attachments.inspect(raw) == mime,
+                "资质仅支持5MB内PNG/JPG",
+            )
             c.execute(
                 "INSERT INTO certificates SELECT id,rev,?,?,NULL FROM workers WHERE id=?",
                 (raw, mime, actor),
@@ -239,7 +315,9 @@ def manage(c, a, op, d):
         code = secrets.token_urlsafe(24)
         c.execute("UPDATE accounts SET secret=?,wx=NULL WHERE id=?", (sha(code), ident))
         c.execute("DELETE FROM sessions WHERE account=?", (ident,))
+        c.execute("DELETE FROM credentials WHERE actor=?", (ident,))
         log(c, actor, op, ident)
+        access.invite(c, ident, code)
         return dict(code=code, id=ident)
     elif op == "city":
         check(admin, "无权限", 403)
@@ -418,6 +496,25 @@ def run(c, a, op, d):
         "transfer",
     ):
         return extensions.extra(c, a, op, d)
+    if op == "rate":
+        o = order(c, a, d.get("id"))
+        check(
+            a["kind"] == "user" and o["state"] in ("已完成", "已办结") and o["fee"] > 0,
+            "仅限本人的已完成订单",
+            403,
+        )
+        check(not get(c, "SELECT oid FROM ratings WHERE oid=?", o["id"]), "已评价", 409)
+        c.execute(
+            "INSERT INTO ratings VALUES(?,?,?,?)",
+            (
+                o["id"],
+                number(d.get("stars"), 1, 5),
+                string(d.get("comment", ""), 200, False),
+                now(),
+            ),
+        )
+        log(c, a["id"], "服务评价", o["id"])
+        return {}
     if op == "alternatives":
         choices = []
         first = date.fromisoformat(string(d.get("day"), 10))
@@ -427,7 +524,9 @@ def run(c, a, op, d):
                 if p == d.get("period") and not step:
                     continue
                 try:
-                    count = len(matches(c, d | dict(day=dt, period=p, start="")))
+                    count = len(
+                        matches(c, d | dict(day=dt, period=p, start=""), a["id"])
+                    )
                 except Reject:
                     continue
                 if count:
@@ -436,7 +535,7 @@ def run(c, a, op, d):
                     return choices
         return choices
     if op == "match":
-        return matches(c, d)
+        return matches(c, d, a["id"])
     if op == "book":
         return book(c, a, d)
     if op in ("file", "upload", "chunk", "deleteFile"):

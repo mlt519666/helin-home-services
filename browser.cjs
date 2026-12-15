@@ -20,25 +20,72 @@ const { chromium } = require('playwright-core')
     console.log(name)
   }
   const role = async (v) => {
-    await p.selectOption('#role', v)
-    await p.waitForFunction((v) => data.me.id === v && !busy, v)
+    if (await p.locator('#logout').count()) {
+      await p.click('#logout')
+      await p.waitForURL('http://127.0.0.1:8777/')
+    }
+    const kind = /^\d+$/.test(v) ? 'worker' : v
+    await p.selectOption('select[name=kind]', kind)
+    await p.fill('input[name=username]', 'demo_' + v)
+    await p.fill('input[name=password]', process.env.HELIN_QA_PASSWORD)
+    await p.click('#enter')
+    await p.waitForURL(
+      'http://127.0.0.1:8777/' +
+        { user: 'customer', worker: 'worker', lead: 'agency', admin: 'admin' }[kind],
+    )
+    await p.waitForFunction(
+      (v) =>
+        !!window.document.querySelector('main article,main .panel,main .metrics,main .scroll') &&
+        data.me.id === v &&
+        !busy,
+      v,
+    )
   }
   const dlg = p.locator('dialog')
   try {
-    await p.goto('http://127.0.0.1:8777')
+    await p.goto('http://127.0.0.1:8777/admin')
+    if (!p.url().endsWith('8777/')) throw Error('private route')
+    if (await p.locator('#invite').isVisible()) throw Error('login invitation field')
+
+    await shot('login')
+    await p.click('#signUp')
+    await p.selectOption('[name=kind]', 'worker')
+    await shot('register')
+    await p.click('#signIn')
+    await role('user')
     await p.waitForSelector('.cards article')
     await click('AI 解析')
     await p.waitForSelector('.cards article')
     await shot('home')
+    await p.setViewportSize({ width: 1150, height: 721 })
+    await click('查看详情')
+    await p.screenshot({ path: 'docs/profile.png' })
+    if (
+      (await p.locator('.dossier').evaluate((e) => getComputedStyle(e).borderTopColor)) !==
+      'rgb(17, 17, 17)'
+    )
+      throw Error('profile border')
+
+    await click('关闭')
     await p.setViewportSize({ width: 390, height: 844 })
     await shot('mobile')
     if (await p.evaluate(() => document.documentElement.scrollWidth > 390)) throw Error('overflow')
     await click('预约')
-    await shot('confirm')
+    await p.screenshot({ path: 'docs/confirm.png' })
+    if (await dlg.evaluate((e) => e.scrollWidth > e.clientWidth + 1)) throw Error('dialog overflow')
+
     await click('确认并发单')
     await p.waitForSelector('.scroll')
     await shot('customer')
     await role('1')
+    await p.setViewportSize({ width: 1150, height: 721 })
+    await click('我的排班与工资')
+    await p.waitForSelector('.personalDay')
+    await shot('worker-month')
+    await click('排班资质')
+    await p.waitForSelector('.tiles')
+    await shot('worker-tools')
+    await p.setViewportSize({ width: 390, height: 844 })
     await click('订单管理')
     await shot('worker')
     async function action(x) {
@@ -154,6 +201,20 @@ const { chromium } = require('playwright-core')
         form.service === '日常保洁',
     )
     await shot('ai-dialogue')
+    await p.goto('http://127.0.0.1:8777/admin')
+    if (!p.url().endsWith('/customer')) throw Error('role guard')
+    const cookies = await p.context().cookies()
+    if (!cookies.some((c) => c.httpOnly && c.sameSite === 'Strict')) throw Error('cookie')
+    await p.click('#logout')
+    await p.waitForURL('http://127.0.0.1:8777/')
+    await p.click('#signUp')
+    await p.fill('[name=username]', 'fresh_customer')
+    await p.fill('[name=password]', process.env.HELIN_QA_PASSWORD)
+    await p.click('#enter')
+    await p.waitForURL('**/customer')
+    await click('我的订单')
+    await p.getByText('暂无记录', { exact: true }).first().waitFor()
+    if (await p.locator('#role').count()) throw Error('role switch still mounted')
     if (errors.length) throw errors[0]
     console.log('PASS')
   } catch (e) {

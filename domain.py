@@ -2,10 +2,10 @@ import sqlite3, time, os, hashlib, json, secrets
 from contextlib import contextmanager
 from datetime import datetime, date, timedelta, timezone
 from pathlib import Path
-from intelligence import extract, rank
+from intelligence import extract, personalized
 
 ROOT = Path(__file__).resolve().parent
-DB = os.getenv("DEMO_DB", str(ROOT / "helin-v3.db"))
+DB = os.getenv("DEMO_DB", str(ROOT / "helin-v4.db"))
 DEMO = os.getenv("HELIN_DEMO", "1") == "1"
 PERIODS = ["上午", "下午", "晚上"]
 BUSY = "('待接单','待上门','已到达','服务中','待审核','取消申请')"
@@ -53,6 +53,7 @@ def string(x, n=100, required=True):
 
 def setup():
     with session() as c:
+        c.execute("PRAGMA journal_mode=WAL")
         c.execute(
             "CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY,demo INTEGER)"
         )
@@ -74,10 +75,21 @@ def setup():
         scheduling.migrate(c)
         if not DEMO and os.getenv("HELIN_ADMIN"):
             check(len(os.environ["HELIN_ADMIN"]) >= 24, "管理密钥至少 24 位")
-            c.execute(
-                "UPDATE accounts SET secret=? WHERE id='admin'",
-                (sha(os.environ["HELIN_ADMIN"]),),
-            )
+            if not get(
+                c, "SELECT actor FROM credentials WHERE actor='admin'"
+            ) and not get(c, "SELECT actor FROM invitations WHERE actor='admin'"):
+                import access
+
+                access.invite(c, "admin", os.environ["HELIN_ADMIN"])
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS snapshot_key(id INTEGER PRIMARY KEY,rev INTEGER)"
+        )
+        c.execute("INSERT OR IGNORE INTO snapshot_key VALUES(1,0)")
+        for table in "ratings accounts credentials workers orders terms messages receipts plans shifts payroll settings services cities policy certificates territories catalog ledger payouts settlements claims disputes returns credits rework media prefs support saved audit rest".split():
+            for op in ["INSERT", "UPDATE", "DELETE"]:
+                c.execute(
+                    f"CREATE TRIGGER IF NOT EXISTS bump_{table}_{op} AFTER {op} ON {table} BEGIN UPDATE snapshot_key SET rev=rev+1; END"
+                )
 
 
 @contextmanager
@@ -183,7 +195,7 @@ def slots(d):
     return [(first + timedelta(days=i * step)).isoformat() + p for i in range(n)]
 
 
-def matches(c, d):
+def matches(c, d, client=None):
     import scheduling as sch
 
     times = slots(d)
@@ -224,6 +236,26 @@ def matches(c, d):
             for m in {t[:7] for t in times}
         ):
             return []
+    rating = d.get("minStars", 0)
+    limit_km = d.get("maxKm", 0)
+    check(
+        type(rating) in (int, float)
+        and 0 <= rating <= 5
+        and type(limit_km) in (int, float)
+        and 0 <= limit_km <= 100,
+        "请检查距离和最低评分",
+    )
+    history = {
+        r["worker"]: r
+        for r in many(
+            c,
+            """SELECT worker,count(r.stars) reviews,avg(r.stars) stars,
+      sum(case when o.client=? and o.state in ('已完成','已办结') and o.fee>coalesce(cl.refund,0) then 1 else 0 end) visits
+      FROM orders o LEFT JOIN ratings r ON r.oid=o.id LEFT JOIN claims cl ON cl.oid=o.id WHERE o.service=? GROUP BY worker""",
+            client,
+            service["name"],
+        )
+    }
     res = []
     for w in many(
         c,
@@ -234,7 +266,7 @@ def matches(c, d):
             service["name"] not in w["skills"].split(",")
             or w["years"] < years
             or not sch.distance(c, w, d)
-            or w["km"] > cfg["radius"]
+            or w["km"] > min(cfg["radius"], limit_km or 100)
         ):
             continue
         if limit and offer["fee"] > limit or d.get("pet") and not w["pet"]:
@@ -248,8 +280,15 @@ def matches(c, d):
         if not sch.available(c, w["id"], windows):
             continue
         w.pop("cert")
-        score = rank(w)
-        score["reason"] += " · " + w["distanceSource"]
+        h = history.get(w["id"], {})
+        w["reviews"] = h.get("reviews", 0)
+        if w["reviews"]:
+            w["rating"] = round(h["stars"], 2)
+        elif not DEMO:
+            w["rating"] = 0
+        if rating > w["rating"]:
+            continue
+        score = personalized(w, d, h.get("visits", 0))
         res.append(w | score | offer | dict(times=times, windows=windows))
     return sorted(res, key=lambda x: (-x["score"], x["id"]))
 
@@ -290,7 +329,7 @@ def book(c, a, d):
             "请换一位员工",
         )
         check(len(chain(c, parent)) < 3, "已达三次邀请，请联系平台")
-    w = next((w for w in matches(c, d) if w["id"] == d.get("worker")), None)
+    w = next((w for w in matches(c, d, a["id"]) if w["id"] == d.get("worker")), None)
     if d.get("quote") is not None:
         check(w and d.get("quote") == w["windows"], "班次变化，请重新确认", 409)
     check(w and w["fee"] == d.get("fee"), "档期、资格或价格变化，请重新匹配", 409)

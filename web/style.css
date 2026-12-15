@@ -817,3 +817,371 @@ aside button {
     font-size: 14px;
   }
 }
+.entry {
+  background: radial-gradient(circle at 15% 20%, #d6eade, transparent 55%), #eff4ed;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 30px;
+}
+.gate {
+  display: grid;
+  grid-template-columns: 1.08fr 1fr;
+  width: min(1020px, 100%);
+  border-radius: 30px;
+  overflow: hidden;
+  box-shadow: 0 18px 70px #173d3317;
+  background: white;
+  padding: 0;
+}
+.welcome {
+  padding: 48px 44px 0;
+  background: linear-gradient(145deg, #cae8d9, #eff3d9);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+.welcome b {
+  font-size: 22px;
+  letter-spacing: 2px;
+}
+.welcome b span {
+  background: #147964;
+  color: white;
+  padding: 5px 10px;
+  border-radius: 12px;
+}
+.welcome h1 {
+  font-size: 40px;
+  line-height: 1.4;
+  margin: 50px 0 14px;
+  color: #12483c;
+}
+.welcome p {
+  font-size: 15px;
+  color: #406759;
+}
+.welcome img {
+  width: 110%;
+  margin: auto -5% 0;
+}
+.credentials {
+  padding: 45px 13%;
+  align-self: center;
+}
+.entry-tabs {
+  display: flex;
+  gap: 28px;
+  border-bottom: 1px solid #dfe8e1;
+}
+.entry-tabs button {
+  padding: 10px 4px;
+  border-radius: 0;
+}
+.entry-tabs .selected {
+  font-weight: bold;
+  color: #107962;
+  border-bottom: 3px solid;
+}
+.credentials h2 {
+  font-size: 26px;
+  margin: 25px 0 18px;
+}
+.credentials label {
+  font-size: 14px;
+  color: #244a40;
+}
+.credentials input,
+.credentials select {
+  background: #fafcfb;
+  height: 45px;
+  padding: 10px 12px;
+  margin: 6px 0 15px;
+}
+.credentials #note {
+  color: #ad4925;
+  font-size: 14px;
+}
+.credentials #enter {
+  padding: 12px;
+  margin-top: 4px;
+}
+.credentials #help {
+  color: #627a71;
+  font-size: 13px;
+  margin-top: 16px;
+}
+header .wrap {
+  gap: 10px;
+}
+#identity {
+  margin-left: auto;
+  color: #155846;
+  font-weight: 600;
+}
+#logout {
+  padding: 7px 12px;
+  background: #edf5ef;
+}
+.console .tiles article .row:last-child,
+#screen > .row > div,
+.workerFilter {
+  justify-content: flex-start;
+  gap: 10px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.workerFilter {
+  margin: 12px 0;
+}
+.workerFilter label {
+  min-width: 140px;
+}
+.console .tiles article .row:last-child button {
+  margin: 0;
+}
+.personalDay {
+  background: #f6f8f5;
+  border: 1px solid transparent;
+  text-align: left;
+  min-height: 85px;
+  display: grid;
+  align-content: start;
+  padding: 9px;
+  gap: 3px;
+}
+.personalDay.filled {
+  background: #e0f4eb;
+  color: #12694f;
+}
+.personalDay.today {
+  border-color: #17896e;
+}
+.personalDay.picked {
+  background: #165749;
+  color: white;
+}
+.personalDay.picked small {
+  color: #e6f9e9;
+}
+.personalDay small {
+  font-size: 12px;
+}
+.personalDay strong {
+  font-size: 14px;
+}
+.personal .calendar {
+  margin-top: 16px;
+}
+.personalDay:disabled {
+  opacity: 1;
+}
+.personal .row {
+  margin: 0 !important;
+  border: none !important;
+  padding: 0 !important;
+}
+dialog:has(.dossier) {
+  width: min(590px, 96%);
+  padding: 22px;
+  max-height: 94dvh;
+}
+dialog:has(.dossier) > .row {
+  position: sticky;
+  top: -22px;
+  background: white;
+  z-index: 1;
+  padding: 8px 0;
+}
+.dossier {
+  border: 1.5px solid #111;
+  border-radius: 14px;
+  padding: 16px 20px;
+  margin: 0 0 16px;
+  color: #172621;
+  font-size: 14px;
+}
+.portrait {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.portrait svg {
+  width: 58px;
+  border-radius: 50%;
+}
+.portrait strong {
+  font-size: 20px;
+  margin-right: 10px;
+}
+.portrait small {
+  display: block;
+  font-size: 13px;
+}
+.dossier dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px 14px;
+  margin: 12px 0 0;
+  padding: 12px 0 0;
+  border-top: 1px solid #d9e1db;
+}
+.fact {
+  display: grid;
+  grid-template-columns: 5.3em auto;
+  line-height: 1.6;
+  justify-content: start;
+}
+.fact dt {
+  color: #53645e;
+}
+.fact dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.fact.emph dd {
+  font-weight: 700;
+}
+.fact.wide {
+  grid-column: 1/-1;
+}
+.fact.times dd {
+  white-space: pre-line;
+  max-height: 110px;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+.fact.total {
+  align-items: center;
+  font-weight: 700;
+}
+.fact.total dd {
+  font-size: 21px;
+  color: #116b54;
+}
+.dossier ~ label {
+  font-size: 13px;
+}
+.dossier ~ label input {
+  margin-bottom: 10px;
+}
+@media (max-width: 800px) {
+  .entry {
+    padding: 16px;
+  }
+  .gate {
+    max-width: 490px;
+    grid-template-columns: 1fr;
+  }
+  .welcome {
+    display: block;
+    padding: 22px;
+  }
+  .welcome h1 {
+    font-size: 23px;
+    margin: 20px 0 0;
+  }
+  .welcome p {
+    display: none;
+  }
+  .welcome img {
+    position: absolute;
+    right: 4%;
+    bottom: 0;
+    width: 47%;
+    margin: 0;
+  }
+  .credentials {
+    padding: 22px 26px;
+  }
+  .credentials h2 {
+    margin: 10px 0;
+    font-size: 20px;
+  }
+  .personal {
+    padding: 12px;
+  }
+  .personalDay {
+    padding: 3px 2px;
+    min-height: 68px;
+    overflow-wrap: anywhere;
+  }
+  .personalDay strong,
+  .personalDay small {
+    font-size: 10px;
+  }
+  #identity {
+    font-size: 12px;
+    max-width: 40%;
+    overflow-wrap: anywhere;
+  }
+  header .wrap {
+    gap: 5px;
+  }
+  header button {
+    padding: 6px 5px;
+    font-size: 13px;
+  }
+  dialog:has(.dossier) {
+    padding: 14px;
+  }
+  dialog:has(.dossier) > .row {
+    top: -14px;
+  }
+  .dossier {
+    padding: 12px;
+    font-size: 13px;
+  }
+  .dossier dl {
+    gap: 7px;
+    grid-template-columns: 1fr;
+  }
+  .portrait small {
+    font-size: 11px;
+  }
+  .portrait svg {
+    width: 48px;
+  }
+  .fact {
+    grid-template-columns: 5.3em 1fr;
+  }
+  .fact.times dd {
+    max-height: 78px;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+dialog:has(.dossier) section {
+  margin: 8px 0 12px;
+}
+dialog:has(.dossier) > .primary {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 12px 0 12px white;
+}
+@media (min-width: 801px) and (max-height: 800px) {
+  dialog:has(.dossier) {
+    padding: 16px 21px;
+  }
+  dialog:has(.dossier) > .row {
+    padding: 4px 0;
+    top: -16px;
+  }
+  .dossier {
+    padding: 12px 16px;
+    margin-bottom: 10px;
+  }
+  .dossier dl {
+    gap: 4px 12px;
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+  .fact {
+    line-height: 1.5;
+  }
+  .portrait svg {
+    width: 49px;
+  }
+}

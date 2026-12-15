@@ -1,3 +1,8 @@
+const creds = (role) => ({
+  username: 'demo_' + role,
+  password: process.env.HELIN_QA_PASSWORD,
+  kind: /^\d+$/.test(role) ? 'worker' : role,
+})
 // Run the actual Page controller with wx.request mapped to the isolated HTTP server.
 const assert = require('node:assert/strict'),
   fs = require('node:fs')
@@ -48,6 +53,7 @@ async function wait(test) {
   for (const m of wxml.matchAll(/bind\w+="(\w+)"/g))
     assert.equal(typeof page[m[1]], 'function', m[1])
   await page.onLoad()
+  await page.login(creds('user'))
   assert.equal(page.data.me.kind, 'user')
   page.setData({ text: '明天晚上临时收纳，三年经验', address: '样例地址', contact: '顾客' })
   await page.parse()
@@ -61,7 +67,7 @@ async function wait(test) {
   page.setData({ body: '请提前联系' })
   await page.action(event({ op: 'chat' }))
   await page.logout()
-  await page.login({ role: '2' })
+  await page.login(creds('2'))
   await page.open(event({ id: o.id }))
   assert.equal(page.data.active.msgs.at(-1).body, '请提前联系')
   for (const op of ['接单', '到达', '开工']) await page.action(event({ op }))
@@ -76,7 +82,7 @@ async function wait(test) {
   await page.action(event({ op: '完工' }))
   assert.equal(page.data.active.state, '待审核')
   await page.logout()
-  await page.login({ role: 'lead' })
+  await page.login(creds('lead'))
   assert.ok(page.data.orders.some((x) => x.id === o.id))
   assert.ok(!page.data.staff.some((x) => x.team !== '青禾'))
   const longWorker = page.data.staff.find((x) => x.id === 4)

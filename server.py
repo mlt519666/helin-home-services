@@ -1,169 +1,139 @@
-"""禾邻本地应用入口。只绑定 IPv4 回环地址。"""
+"""Production-facing functions are intentionally bound only to loopback."""
 
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import unquote, urlencode
-from urllib.request import urlopen
-from operations import run
+from http.server import BaseHTTPRequestHandler
+from urllib.parse import unquote
+import socket, threading
+import gateway, access, transport
+from transport import ThreadingHTTPServer
 from domain import *
 
-
-def identity(d):
-    code = d.get("wxcode")
-    if not code:
-        return None
-    app = os.getenv("WX_APPID")
-    secret = os.getenv("WX_SECRET")
-    check(app and secret, "服务端未配置微信登录")
-    params = urlencode(
-        dict(
-            appid=app,
-            secret=secret,
-            js_code=string(code, 256),
-            grant_type="authorization_code",
-        )
-    )
-    try:
-        with urlopen(
-            "https://api.weixin.qq.com/sns/jscode2session?" + params, timeout=6
-        ) as r:
-            wx = json.load(r).get("openid")
-    except Exception:
-        raise Reject("微信服务暂不可用", 503)
-    check(wx, "微信登录失败", 403)
-    return sha(wx)
-
-
-def login(c, d, wx):
-    if wx:
-        a = get(c, "SELECT * FROM accounts WHERE wx=?", wx)
-        if not a and d.get("secret"):
-            a = get(
-                c,
-                "SELECT * FROM accounts WHERE secret=? AND wx IS NULL AND kind!='admin'",
-                sha(string(d["secret"])),
-            )
-            check(a, "邀请无效", 403)
-            c.execute("UPDATE accounts SET wx=?,secret=NULL WHERE id=?", (wx, a["id"]))
-        elif not a:
-            ident = secrets.token_hex(8)
-            c.execute(
-                "INSERT INTO accounts(id,name,kind,team,wx) VALUES(?,'微信顾客','user','',?)",
-                (ident, wx),
-            )
-            a = get(c, "SELECT * FROM accounts WHERE id=?", ident)
-    elif d.get("secret"):
-        a = get(c, "SELECT * FROM accounts WHERE secret=?", sha(string(d["secret"])))
-    else:
-        check(DEMO, "请输入登录密钥", 403)
-        a = get(c, "SELECT * FROM accounts WHERE id=?", string(d.get("role")))
-    check(a and a["active"], "登录失败或账号已停用", 403)
-    token = secrets.token_urlsafe(32)
-    c.execute("DELETE FROM sessions WHERE expires<=?", (now(),))
-    c.execute(
-        "INSERT INTO sessions VALUES(?,?,?)", (sha(token), a["id"], now() + 28800)
-    )
-    return dict(token=token, role=a["id"], kind=a["kind"])
-
-
-def dispatch(op, d, token=""):
-    check(isinstance(d, dict))
-    if op == "init":
-        with session() as c:
-            return dict(
-                demo=DEMO,
-                wx=bool(os.getenv("WX_APPID") and os.getenv("WX_SECRET")),
-                roles=many(
-                    c,
-                    "SELECT id,name,kind FROM accounts WHERE active ORDER BY CASE id WHEN 'user' THEN 0 WHEN 'admin' THEN 1 WHEN 'lead' THEN 2 ELSE 3 END,id",
-                )
-                if DEMO
-                else [],
-            )
-    wx = identity(d) if op == "login" else None
-    with session() as c:
-        c.execute("BEGIN IMMEDIATE")
-        if op == "login":
-            return login(c, d, wx)
-        a = get(
-            c,
-            "SELECT a.id,a.name,a.kind,a.team FROM sessions s JOIN accounts a ON s.account=a.id WHERE s.token=? AND s.expires>? AND a.active",
-            sha(token),
-            now(),
-        )
-        check(a, "请重新登录", 401)
-        if op == "logout":
-            c.execute("DELETE FROM sessions WHERE token=?", (sha(token),))
-            return {}
-        expire(c)
-        return run(c, a, op, d)
+dispatch = gateway.handle
 
 
 class Handler(BaseHTTPRequestHandler):
-    def send(self, status, data, mime="application/json"):
+    server_version = "Helin"
+    sys_version = ""
+
+    def setup(self):
+        super().setup()
+        self.connection.settimeout(25)
+
+    def send(self, status, data, mime="application/json", cookie=None, location=None):
         if not isinstance(data, bytes):
             data = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
         self.send_response(status)
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        )
+        if status in (429, 503):
+            self.send_header("Retry-After", "3")
+        if cookie is not None:
+            self.send_header("Set-Cookie", transport.cookie(cookie))
+        if location:
+            self.send_header("Location", location)
         self.end_headers()
         self.wfile.write(data)
 
-    def setup(self):
-        super().setup()
-        self.connection.settimeout(65)
-
     def do_GET(self):
-        files = {
-            "/": "index.html",
-            "/app.js": "app.js",
-            "/advanced.js": "advanced.js",
-            "/style.css": "style.css",
-            "/room.svg": "room.svg",
-        }
-        if self.path not in files:
+        path = self.path.split("?")[0]
+        try:
+            self.server.origin(self.headers)
+        except Reject as e:
+            return self.send(e.status, {})
+        if path in access.PATHS.values():
+            try:
+                actor = dispatch("who", {}, transport.browser_session(self.headers))
+            except Reject:
+                return self.send(303, b"", location="/")
+            if path != access.PATHS[actor["kind"]]:
+                return self.send(303, b"", location=access.PATHS[actor["kind"]])
+            name = "index.html"
+        elif path == "/":
+            name = "login.html"
+        elif path in [
+            "/app.js",
+            "/login.js",
+            "/style.css",
+            "/room.svg",
+            "/advanced.js",
+            "/portal.js",
+        ]:
+            name = path[1:]
+        else:
             return self.send(404, {})
-        f = files[self.path]
-        self.send(
-            200,
-            (ROOT / "web" / f).read_bytes(),
-            {
-                "html": "text/html; charset=utf-8",
-                "css": "text/css",
-                "js": "text/javascript",
-                "svg": "image/svg+xml",
-            }[f.split(".")[-1]],
-        )
+        mime = {
+            "js": "text/javascript",
+            "css": "text/css",
+            "html": "text/html; charset=utf-8",
+            "svg": "image/svg+xml",
+        }[name.split(".")[-1]]
+        return self.send(200, (ROOT / "web" / name).read_bytes(), mime)
 
     def do_POST(self):
+        acquired = False
         try:
+            self.server.origin(self.headers)
             check(
                 self.path.startswith("/api/")
-                and self.headers.get("Content-Type", "").startswith("application/json")
+                and self.headers.get_content_type() == "application/json"
             )
             op = unquote(self.path[5:])
-            n = int(self.headers.get("Content-Length", 0))
+            check(
+                len(self.headers.get_all("Content-Length", [])) == 1
+                and not self.headers.get("Transfer-Encoding")
+            )
+            n = int(self.headers["Content-Length"])
             check(
                 0
                 < n
                 <= (
-                    71 * 1024**2
-                    if op in ("upload", "cert")
-                    else (750000 if op == "chunk" else 16384)
+                    {
+                        "upload": 750000,
+                        "cert": 7100000,
+                        "chunk": 750000,
+                        "book": 32768,
+                    }.get(op, 16384)
                 ),
-                "请求过大",
+                "请求过大，请分片上传",
                 413,
             )
+            is_web = self.headers.get("X-Helin-Web") == "1"
+            token = (
+                transport.browser_session(self.headers)
+                if is_web
+                else self.headers.get("Authorization", "").removeprefix("Bearer ")
+            )
+            if op in ("login", "register", "password"):
+                self.server.throttle(("auth", self.client_address[0]), 32, 60)
+            elif op not in ("init",):
+                self.server.throttle(("op", sha(token)), 180, 10)
+            if op in ("upload", "chunk", "cert", "file", "proof"):
+                dispatch("who", {}, token)
+                acquired = self.server.media_slots.acquire(timeout=2)
+                check(acquired, "附件服务繁忙", 503)
+            d = json.loads(self.rfile.read(n), parse_constant=lambda x: float("bad"))
+            check(isinstance(d, dict))
+            if op in ("login", "register"):
+                self.server.throttle(("account", access.username(d)), 8, 60)
             result = dispatch(
-                op,
-                json.loads(self.rfile.read(n)),
-                self.headers.get("Authorization", "").removeprefix("Bearer "),
+                op, d, token, http=True, expected=self.headers.get("X-Helin-Actor")
             )
             if op == "file":
-                self.send(200, *result)
-            else:
-                self.send(200, result)
+                return self.send(200, *result)
+            cookie = None
+            if is_web:
+                if op == "login":
+                    cookie = result.pop("token")
+                if op in ["logout", "password"]:
+                    cookie = ""
+            return self.send(200, result, cookie=cookie)
         except Reject as e:
             self.send(e.status, dict(error=str(e)))
         except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
@@ -172,10 +142,37 @@ class Handler(BaseHTTPRequestHandler):
             self.send(409, dict(error="数据冲突，请刷新后重试"))
         except sqlite3.Error:
             self.send(503, dict(error="数据库异常，请核对后重试"))
+        except (socket.timeout, BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            if acquired:
+                self.server.media_slots.release()
 
 
 if __name__ == "__main__":
     setup()
+    if not DEMO and os.getenv("HELIN_ORIGIN"):
+        check(
+            os.environ["HELIN_ORIGIN"].startswith("https://") and transport.secure,
+            "外部域名必须使用 HTTPS 和 Secure Cookie",
+        )
+    check(not (DEMO and os.getenv("HELIN_ORIGIN")), "演示库不能绑定外部域名")
+
+    def sweep():
+        import time
+
+        while True:
+            time.sleep(5)
+            try:
+                with gateway.write_lock, session() as db:
+                    db.execute("BEGIN IMMEDIATE")
+                    expire(db)
+                    db.execute("DELETE FROM sessions WHERE expires<=?", (now(),))
+                    db.execute("DELETE FROM parts WHERE at<?", (now() - 86400,))
+            except sqlite3.Error:
+                continue
+
+    threading.Thread(target=sweep, daemon=True).start()
     ThreadingHTTPServer(
-        ("127.0.0.1", int(os.getenv("PORT", "8785"))), Handler
+        ("127.0.0.1", int(os.getenv("PORT", "8795"))), Handler
     ).serve_forever()

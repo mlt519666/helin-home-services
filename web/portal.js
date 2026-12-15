@@ -1,0 +1,197 @@
+const routes = { user: '/customer', worker: '/worker', lead: '/agency', admin: '/admin' }
+const portals = { user: '顾客中心', worker: '员工工作台', lead: '机构工作台', admin: '管理后台' }
+function showIdentity() {
+  if (routes[kind] !== location.pathname) {
+    main.replaceChildren()
+    location.replace('/')
+    throw Error('身份变化，请重新登录')
+  }
+  document.body.dataset.portal = kind
+  document.title = portals[kind] + ' · 禾邻'
+  $('#identity').textContent = portals[kind] + ' / ' + data.me.name
+  $('footer').textContent = config.demo
+    ? '禾邻家政 · 本地体验数据，请勿填写真实资料'
+    : '禾邻家政 · 私有工作区'
+}
+function profile(x) {
+  const line = (k, v, cls = '') =>
+    '<div class="fact ' + cls + '"><dt>' + k + '：</dt><dd>' + esc(v) + '</dd></div>'
+  const time = x.windows
+    .map(
+      ([a, b]) =>
+        a.replace('T', ' ') +
+        ' 至 ' +
+        (a.slice(0, 10) === b.slice(0, 10) ? b.slice(11) : b.replace('T', ' ')),
+    )
+    .join('\n')
+  return (
+    '<div class="dossier"><div class="portrait">' +
+    face(x) +
+    '<div><strong>' +
+    esc(x.name) +
+    '</strong>' +
+    tag('资质已认证') +
+    '<small>匹配分：' +
+    x.score +
+    '　技能和档期均符合</small></div></div><dl>' +
+    line('所属机构', x.team) +
+    line('人员类型', x.kind) +
+    line('从业经验', x.years + ' 年', 'emph') +
+    line('服务评分', x.rating ? '★ ' + x.rating.toFixed(2) : '暂无', 'emph') +
+    line(
+      '评分来源',
+      x.reviews ? x.reviews + ' 笔同类服务评价' : config.demo ? '演示档案' : '暂无评价',
+      'wide',
+    ) +
+    line('匹配依据', x.reason, 'wide') +
+    line('服务距离', x.km + ' km（' + x.distanceSource + '）', 'wide') +
+    line('擅长服务', x.skills.replaceAll(',', '、'), 'wide') +
+    '</dl><dl>' +
+    line('服务项目', form.service) +
+    line('用工类型', form.mode) +
+    line('服务区域', form.city + ' · ' + form.area, 'wide') +
+    line('服务时间', time, 'wide times emph') +
+    line('服务内容', x.details, 'wide') +
+    line('不含项目', x.excluded, 'wide') +
+    '</dl><dl>' +
+    line('基础单价', money(x.base), 'emph') +
+    line('服务次数', x.times.length + ' 次') +
+    line('每次加急', money(x.extra)) +
+    line('每次优惠', money(x.discount)) +
+    line('费用合计', money(x.fee * x.times.length), 'wide total') +
+    line('取消规则', '接单前免费取消', 'wide') +
+    '</dl></div>'
+  )
+}
+let workerPick = '',
+  monthPick = '',
+  dayPick = ''
+function calendarPanel() {
+  const w = data.staff.find((x) => x.id === +workerPick) || data.staff[0]
+  if (!w) return '<article>暂无可查看的员工</article>'
+  const m = monthPick || data.today.slice(0, 7)
+  const orders = data.orders.filter((o) => o.worker === w.id && o.arrangement.starts.startsWith(m))
+  const shifts = w.shifts.filter((r) => r.start.startsWith(m)),
+    pay = w.payroll.find((r) => r.month === m)
+  const active = orders.filter((o) => !['已取消', '已拒单', '已超时'].includes(o.state))
+  const dayList = dayPick ? orders.filter((o) => o.arrangement.starts.startsWith(dayPick)) : orders
+  const dow = (new Date(m + '-01T12:00').getDay() + 6) % 7
+  const cells = Array.from(
+    { length: new Date(+m.slice(0, 4), +m.slice(5), 0).getDate() },
+    (_, i) => {
+      const d = m + '-' + String(i + 1).padStart(2, '0')
+      const scheduled = shifts.find((r) => r.start.startsWith(d))
+      const rest = w.rest
+        .filter((t) => t.startsWith(d))
+        .map((t) => t.slice(10))
+        .join('、')
+      const jobs = active.filter((o) => o.arrangement.starts.startsWith(d)),
+        earn = sum(jobs, 'cents')
+      return (
+        '<button class="personalDay ' +
+        (jobs.length ? 'filled ' : '') +
+        (dayPick === d ? 'picked ' : '') +
+        (d === data.today ? 'today' : '') +
+        '" data-cmd="day:' +
+        d +
+        '"><b>' +
+        (i + 1) +
+        '</b><small>' +
+        esc(
+          scheduled
+            ? scheduled.start.slice(11) + '–' + scheduled.finish.slice(11)
+            : rest
+              ? rest + '休息'
+              : jobs.length
+                ? jobs.length + ' 单'
+                : '',
+        ) +
+        '</small><strong>' +
+        esc(earn ? money(earn) : jobs.length ? jobs[0].state : scheduled?.status || '') +
+        '</strong></button>'
+      )
+    },
+  ).join('')
+  const summary = [
+    ['已排服务', active.length + ' 单'],
+    ['计件收入', money(sum(orders, 'cents'))],
+    ['售后冻结', money(sum(orders, 'frozen'))],
+    ['计件待结', money(sum(orders, 'cents') - sum(orders, 'paid') - sum(orders, 'frozen'))],
+    ['月薪单', pay ? money(pay.total) : w.kind === '应急' ? '按单计费' : '待核算'],
+  ]
+  const bars = summary
+    .map(([k, v]) => '<button disabled><small>' + k + '</small><strong>' + v + '</strong></button>')
+    .join('')
+  return (
+    '<div class="filters workerFilter">' +
+    select(
+      'staffId',
+      '员工',
+      data.staff.map((s) => [s.id, s.name + ' · ' + s.kind]),
+      w.id,
+    ) +
+    input('payPeriod', '服务月份', m, 'month') +
+    btn('本月', 'monthNow') +
+    btn('导出工资表', 'payCsv') +
+    '</div><div class="metrics">' +
+    bars +
+    '</div><article class="personal"><div class="row"><h3>' +
+    esc(w.name) +
+    ' · 排班日历</h3><small>选择日期查看明细　' +
+    btn('整月', 'day:', 'link') +
+    '</small></div><div class="calendar">' +
+    [...'一二三四五六日'].map((d) => '<b>周' + d + '</b>').join('') +
+    '<span></span>'.repeat(dow) +
+    cells +
+    '</div></article>' +
+    '<h2>工资表 · ' +
+    esc(dayPick || m) +
+    '</h2><p class="muted">按服务开始日归属。计件与月薪分别列账，负数表示待追收。</p>' +
+    table(
+      ['订单', '服务时间', '项目', '状态', '员工计件', '冻结', '已登记', '待结'],
+      dayList.map((o) => [
+        btn('#' + o.id, 'order:' + o.id, 'link'),
+        o.arrangement.starts.replace('T', ' '),
+        o.service,
+        tag(o.state),
+        money(o.cents),
+        money(o.frozen),
+        money(o.paid),
+        money(o.cents - o.paid - o.frozen),
+      ]),
+    ) +
+    (pay
+      ? '<h2>月薪明细</h2>' +
+        table(['月份', '出勤分钟', '基本工资', '加班费', '应计', '状态'], [payRow(pay)])
+      : '')
+  )
+}
+function payRow(p) {
+  const x = JSON.parse(p.detail)
+  return [p.month, x.actual, money(x.base), money(x.allowance), money(p.total), p.state]
+}
+function downloadPay() {
+  const w = data.staff.find((x) => x.id === +workerPick) || data.staff[0],
+    m = monthPick || data.today.slice(0, 7)
+  const rows = [
+    ['订单', '日期', '项目', '收入分', '冻结分', '已结分', '待结分'],
+    ...data.orders
+      .filter((o) => o.worker === w.id && o.arrangement.starts.startsWith(dayPick || m))
+      .map((o) => [
+        o.id,
+        o.arrangement.starts,
+        o.service,
+        o.cents,
+        o.frozen,
+        o.paid,
+        o.cents - o.paid - o.frozen,
+      ]),
+    ['月份', '出勤分钟', '基本工资', '加班费', '月薪应计', '状态'],
+    ...w.payroll.filter((p) => p.month === m).map(payRow),
+  ]
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.join(',')).join('\r\n')]))
+  a.download = m + '-工资明细.csv'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+}

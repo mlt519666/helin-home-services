@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>登录 · 禾邻家政</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body class="entry">
+    <main class="gate">
+      <section class="welcome">
+        <b><span>⌂</span> 禾邻家政</b>
+        <h1>把家里的事，<br />交给合适的人。</h1>
+        <p>预约服务、查看排班和管理团队，从这里开始。</p>
+        <img src="/room.svg" alt="阳光洒进整洁的客厅" />
+      </section>
+      <section class="credentials">
+        <div class="entry-tabs">
+          <button id="signIn" class="selected">登录</button><button id="signUp">注册</button>
+        </div>
+        <h2 id="heading">欢迎回来</h2>
+        <form id="account">
+          <label
+            >登录身份<select name="kind">
+              <option value="user">顾客</option>
+              <option value="worker">员工</option>
+              <option value="lead">机构负责人</option>
+              <option value="admin">平台管理员</option>
+            </select></label
+          >
+          <label
+            >用户名<input
+              name="username"
+              maxlength="32"
+              minlength="3"
+              autocomplete="username"
+              placeholder="请输入用户名"
+              required
+          /></label>
+          <label
+            >密码<input
+              type="password"
+              name="password"
+              minlength="12"
+              maxlength="128"
+              placeholder="至少 12 位，不能全为数字"
+              autocomplete="current-password"
+              required
+          /></label>
+          <label id="invite" hidden
+            >一次性邀请码<input
+              type="password"
+              name="secret"
+              autocomplete="off"
+              placeholder="由机构或平台提供"
+          /></label>
+          <div id="note" role="status"></div>
+          <button class="primary full" id="enter">登录</button>
+        </form>
+        <p id="help">首次使用请先注册。员工及管理人员需使用邀请。</p>
+      </section>
+    </main>
+    <script src="/login.js"></script>
+  </body>
+</html>

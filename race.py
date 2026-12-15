@@ -2,7 +2,7 @@
 
 import tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
-import domain, server
+import domain, server, demo_access
 
 
 def trial(n):
@@ -14,9 +14,7 @@ def trial(n):
                 "INSERT INTO accounts(id,name,kind,team) VALUES(?,?,'user','')",
                 [(f"u{i}", str(i)) for i in range(n)],
             )
-        tokens = [
-            server.dispatch("login", dict(role=f"u{i}"))["token"] for i in range(n)
-        ]
+        tokens = [demo_access.session_for(f"u{i}") for i in range(n)]
         gate = threading.Barrier(n)
 
         def one(token):

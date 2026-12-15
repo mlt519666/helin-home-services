@@ -23,3 +23,8 @@ pack_local.py
 repo_local.py
 **/node_modules/
 *.zip
+activate-local.html
+.qa/
+.local/
+*.db-wal
+*.db-shm

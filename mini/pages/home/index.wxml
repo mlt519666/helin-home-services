@@ -1,12 +1,16 @@
 <view class="top">
  <view class="brand">禾邻家政</view>
- <picker wx:if="{{demo}}" range="{{roles}}" range-key="name" bindchange="role">{{me.name || '演示切换'}} ▾</picker>
+ <text wx:if="{{me}}">{{me.name}}</text>
  <text wx:if="{{me}}" bindtap="logout">退出</text>
 </view>
 <view wx:if="{{!me}}" class="card">
- <input password placeholder="登录密钥 / 首次微信员工邀请密钥" data-k="secret" bindinput="input"/>
- <button bindtap="keyLogin">密钥登录</button>
- <button wx:if="{{wxEnabled}}" bindtap="wxLogin">微信登录</button>
+ <view class="title">{{signup?'创建账号':'欢迎回来'}}</view>
+ <picker range="{{authNames}}" value="{{authIndex}}" bindchange="chooseAuth">身份：{{authNames[authIndex]}} ▾</picker>
+ <input placeholder="用户名" data-k="username" value="{{username}}" bindinput="input"/>
+ <input password placeholder="密码至少 12 位" data-k="password" value="{{password}}" bindinput="input"/>
+ <input wx:if="{{signup}}" password placeholder="邀请码（普通顾客可留空）" data-k="secret" bindinput="input"/>
+ <button bindtap="signIn" loading="{{busy}}">{{signup?'注册并登录':'登录'}}</button>
+ <button class="soft" bindtap="toggleAuth">{{signup?'已有账号，返回登录':'注册新账号'}}</button>
 </view>
 <block wx:else>
  <view class="nav"><view wx:for="{{tabs}}" wx:key="*this" data-v="{{item}}" bindtap="tab" class="{{item===tab?'on':''}}">{{item}}</view></view>
@@ -24,6 +28,9 @@
  <picker mode="time" data-k="start" bindchange="choose">开始 {{f.start||'默认时间'}} ›</picker>
  <label>时长（分钟）<input type="number" value="{{f.minutes}}" data-k="minutes" bindblur="choose"/></label>
  <label>区域<input value="{{f.area}}" data-k="area" bindblur="choose"/></label>
+ <picker range="{{preferences}}" data-source="preferences" data-k="priority" bindchange="choose">{{f.priority||'综合推荐'}} ›</picker>
+ <label>最低星级<input type="digit" value="{{f.minStars||0}}" data-k="minStars" bindblur="choose"/></label>
+ <label>最远公里<input type="digit" value="{{f.maxKm||0}}" data-k="maxKm" bindblur="choose"/></label>
  <label>最低经验（年）<input type="number" value="{{f.years}}" data-k="years" bindblur="choose"/></label>
  <label>单次预算（0 不限）<input type="number" value="{{f.budget}}" data-k="budget" bindblur="choose"/></label>
  <view>有宠物 <switch checked="{{f.pet===1}}" data-k="pet" bindchange="choose"/></view>
@@ -41,7 +48,16 @@
  <text>{{item.reason}}</text><view>{{item.skills}} · {{item.team}}</view>
  <button data-i="{{index}}" bindtap="select">选择 · ¥{{item.fee/100}} / 次</button>
  <block wx:if="{{chosen.id===item.id}}">
- <view>{{item.details}} · 不含 {{item.excluded}}</view><view>共 {{item.times.length}} 次 · 加急 ¥{{item.extra/100}} · 优惠 ¥{{item.discount/100}}</view><view>资质有效至 {{item.expires}} · {{item.kind}}</view>
+ <view class="bio">
+ <view>姓名：<text class="bold">{{item.name}}</text></view>
+ <view>机构：{{item.team}}</view><view>人员类型：{{item.kind}}</view>
+ <view>经验：<text class="bold">{{item.years}} 年</text></view><view>评分：{{item.rating}}</view>
+ <view>技能：{{item.skills}}</view><view>资质有效至：{{item.expires}}</view>
+ <view>区域：{{f.city}}{{f.area}}</view><view>服务：{{f.service}}</view>
+ <view wx:for="{{chosen.windows}}" wx:for-item="slot" wx:key="index">时间：{{slot[0]}} 至 {{slot[1]}}</view>
+ <view>包含：{{item.details}}</view><view>不含：{{item.excluded}}</view>
+ <view>基础单价：¥{{item.base/100}}</view><view>加急：¥{{item.extra/100}}</view><view>优惠：¥{{item.discount/100}}</view><view>合计：<text class="bold">¥{{item.fee*item.times.length/100}}</text></view>
+ </view>
  <input placeholder="联系人及联系方式" data-k="contact" value="{{contact}}" bindinput="input"/>
  <input placeholder="具体上门地址" data-k="address" value="{{address}}" bindinput="input"/>
  <button class="soft" bindtap="locate">地图选点</button>
@@ -50,7 +66,14 @@
  </block></view>
  </block>
  <block wx:if="{{tab==='订单'||tab==='收入'}}">
- <view class="hero" wx:if="{{tab==='收入'}}"><text>待结算净额 · 冻结 ¥{{frozen/100}}</text><view class="title">¥{{income/100}}</view></view>
+ <view class="card" wx:if="{{tab==='收入' && me.kind==='worker' && !active}}">
+ <picker mode="date" fields="month" data-k="payMonth" bindchange="input">{{payMonth}} · 排班日历 ▾</picker>
+ <view class="monthGrid"><view wx:for="{{['一','二','三','四','五','六','日']}}" wx:key="*this">{{item}}</view>
+ <view wx:for="{{cal}}" wx:key="id" class="{{item.txt?'job':''}}" data-v="{{item.n?item.id:''}}" bindtap="dayOpen">{{item.n}}<view>{{item.txt}}</view></view></view>
+ <view class="name">本月计件 ¥{{monthNet/100}}</view>
+ <view wx:for="{{monthOrders}}" wx:key="id">{{item.slot}}　¥{{item.cents/100}}　冻结 ¥{{item.frozen/100}}</view>
+ <view wx:for="{{staff[0].payroll}}" wx:key="month">{{item.month}}　月薪 ¥{{item.total/100}}　{{item.state}}</view>
+ </view><view class="hero" wx:if="{{tab==='收入'}}"><text>待结算净额 · 冻结 ¥{{frozen/100}}</text><view class="title">¥{{income/100}}</view></view>
  <button wx:if="{{me.kind==='worker'}}" data-op="switch" data-on="{{staff[0].online?0:1}}" bindtap="manage">{{staff[0].online?'暂停接单':'开启接单'}}</button>
  <block wx:if="{{!active}}">
  <input bindinput="input" value="{{query}}" data-k="query" placeholder="查询订单号、姓名、日期或状态"/>
@@ -72,6 +95,8 @@
  <view wx:for="{{active.cases}}" wx:key="id">#{{item.id}} {{item.category}} · {{item.request}} · {{item.decision||'处理中'}} {{item.reason}}</view>
  <view wx:for="{{active.returns}}" wx:key="id">本地退款 ¥{{item.amount/100}} · {{item.state}} {{item.id}}</view>
  <block wx:if="{{me.kind==='user' && (active.state==='已完成'||active.state==='已办结')}}">
+ <view wx:if="{{active.rating.stars}}">已评价：{{active.rating.stars}} 星</view>
+ <view wx:elif="{{active.fee}}"><input type="number" placeholder="评价星级 1 至 5，默认 5" data-k="stars" bindinput="input"/><button bindtap="rate">提交星级和下方评价</button></view>
  <input placeholder="问题类型" data-k="category" bindinput="input"/><input placeholder="诉求" data-k="request" bindinput="input"/>
  </block>
  <view wx:if="{{active.time && active.state==='待接单'}}">接单截止 {{active.time}}</view>
@@ -140,5 +165,5 @@
  <view wx:for="{{w.payroll}}" wx:key="month">{{item.month}} · ¥{{item.total/100}} · {{item.state}}</view>
  <button wx:if="{{tab==='团队' && w.shifts.length}}" data-id="{{w.id}}" data-op="wages" bindtap="work">生成工资草稿</button>
  </view></block></block>
- <button class="soft" bindtap="refresh">刷新数据</button>
+ <button wx:if="{{wxEnabled}}" class="soft" bindtap="bindAccount">绑定当前微信</button><button class="soft" bindtap="refresh">刷新数据</button>
 </block>

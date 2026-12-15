@@ -1,3 +1,8 @@
+const creds = (role) => ({
+  username: 'demo_' + role,
+  password: process.env.HELIN_QA_PASSWORD,
+  kind: /^\d+$/.test(role) ? 'worker' : role,
+})
 // Preview compiled WXML with HTML stand-ins. No native platform APIs are exercised.
 const fs = require('node:fs'),
   path = require('node:path'),
@@ -70,7 +75,7 @@ const css = fs
             body: JSON.stringify(d),
           })
         ).json()
-      token = (await api('login', { role })).token
+      token = (await api('login', creds(role))).token
       const d = await api('view')
       const f = { ...controller.data.f, day: d.tomorrow }
       const people = await api('match', f)
@@ -82,7 +87,7 @@ const css = fs
           role === 'user'
             ? ['找服务', '订单']
             : ['订单', role === 'lead' ? '团队' : '我的排班', '收入'],
-        demo: true,
+        demo: false,
         f,
         people,
         shown: d.orders,

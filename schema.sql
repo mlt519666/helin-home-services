@@ -61,3 +61,17 @@ WHEN EXISTS(SELECT 1 FROM orders prior JOIN terms t ON prior.id=t.oid JOIN order
 WHERE prior.worker=current.worker AND prior.id<>current.id AND prior.state IN ('待接单','待上门','已到达','服务中','待审核','取消申请')
 AND t.starts<NEW.ends AND t.ends>NEW.starts)
 BEGIN SELECT RAISE(ABORT,'overlap'); END;
+CREATE TABLE IF NOT EXISTS credentials(actor TEXT PRIMARY KEY REFERENCES accounts,username TEXT NOT NULL UNIQUE,salt BLOB NOT NULL,digest BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS invitations(actor TEXT PRIMARY KEY REFERENCES accounts,expires INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS message_cursor ON messages(oid,id);
+CREATE INDEX IF NOT EXISTS ledger_order ON ledger(oid,id);
+CREATE INDEX IF NOT EXISTS media_order ON media(oid,rev);
+CREATE INDEX IF NOT EXISTS client_order ON orders(client,id);
+CREATE INDEX IF NOT EXISTS pending_expiry ON orders(deadline) WHERE state='待接单' AND deadline>0;
+CREATE INDEX IF NOT EXISTS claim_lookup ON disputes(oid,id);
+CREATE INDEX IF NOT EXISTS refund_lookup ON returns(oid);
+CREATE INDEX IF NOT EXISTS rework_parent ON rework(parent);
+CREATE INDEX IF NOT EXISTS booking_org ON terms(team,oid);
+CREATE INDEX IF NOT EXISTS session_actor ON sessions(account);
+CREATE TABLE IF NOT EXISTS ratings(oid INTEGER PRIMARY KEY REFERENCES orders,stars INTEGER NOT NULL CHECK(stars BETWEEN 1 AND 5),comment TEXT,created INTEGER);
+CREATE INDEX IF NOT EXISTS bookings_by_worker_service ON orders(worker,service,state);

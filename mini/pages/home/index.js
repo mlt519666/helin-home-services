@@ -56,7 +56,13 @@ Page({
   data: {
     text: '明天下午临时打扫卫生',
     tab: '找服务',
-    roles: [],
+    preferences: ['综合推荐', '距离优先', '经验优先', '口碑优先', '熟悉优先'],
+    authKinds: ['user', 'worker', 'lead'],
+    authNames: ['顾客', '员工', '机构负责人'],
+    authIndex: 0,
+    signup: false,
+    username: '',
+    password: '',
     f: { ...form },
     services: [],
     periods: ['上午', '下午', '晚上'],
@@ -78,9 +84,7 @@ Page({
       this.setData({
         demo: cfg.demo,
         wxEnabled: cfg.wx,
-        roles: cfg.roles.filter((r) => r.kind !== 'admin'),
       })
-      if (cfg.demo) await this.login({ role: 'user' })
     } catch (e) {
       err(e)
     }
@@ -106,6 +110,7 @@ Page({
   async login(d) {
     try {
       const session = await call('login', d)
+      if (session.kind === 'admin') throw Error('平台管理员请使用网页后台')
       token = session.token
       serial++
       this.draft = null
@@ -127,7 +132,11 @@ Page({
         lat: null,
         lng: null,
         secret: '',
+        password: '',
+        username: '',
+        signup: false,
         body: '',
+        payMonth: '',
         note: '',
         query: '',
         tab: session.kind === 'user' ? '找服务' : '订单',
@@ -141,14 +150,34 @@ Page({
       err(e)
     }
   },
-  wxLogin() {
-    wx.login({
-      success: (r) => this.login({ wxcode: r.code, secret: this.data.secret }),
-      fail: err,
-    })
+  toggleAuth() {
+    this.setData({ signup: !this.data.signup, secret: '', password: '' })
   },
-  keyLogin() {
-    this.login({ secret: this.data.secret })
+  chooseAuth(e) {
+    this.setData({ authIndex: +e.detail.value, secret: '' })
+  },
+  async signIn() {
+    if (this.data.busy) return
+    this.setData({ busy: true })
+    const d = {
+      username: this.data.username,
+      password: this.data.password,
+      kind: this.data.authKinds[this.data.authIndex],
+    }
+    try {
+      if (this.data.signup) {
+        await call('register', { ...d, secret: this.data.secret })
+        this.setData({ signup: false, secret: '' })
+      }
+      await this.login(d)
+    } catch (e) {
+      err(e)
+    } finally {
+      this.setData({ busy: false })
+    }
+  },
+  bindAccount() {
+    wx.login({ success: (r) => this.save('wxBind', { wxcode: r.code }), fail: err })
   },
   async logout() {
     try {
@@ -157,10 +186,6 @@ Page({
     token = ''
     serial++
     this.setData({ me: null, orders: [], active: null, staff: [], people: [] })
-  },
-  async role(e) {
-    await this.logout()
-    await this.login({ role: this.data.roles[+e.detail.value].id })
   },
   async refresh(silent = false) {
     if (!token) return
@@ -179,9 +204,37 @@ Page({
         time: o.deadline ? new Date(o.deadline * 1000).toLocaleString() : '',
         media: o.media.map((m) => ({ ...m, own: m.owner === d.me.id && m.rev === o.rev })),
       }))
+      const ym = this.data.payMonth || d.today.slice(0, 7)
+      const items = orders.filter((o) => o.arrangement.starts.startsWith(ym))
+      const cal = []
+      const [year, month] = ym.split('-').map(Number)
+      if (d.me.kind === 'worker') {
+        for (let j = 0; j < (new Date(year, month - 1, 1).getDay() + 6) % 7; j++)
+          cal.push({ id: 'pad' + j })
+        for (let j = 1; j <= new Date(year, month, 0).getDate(); j++) {
+          const dt = ym + '-' + String(j).padStart(2, '0')
+          const jobs = items.filter(
+            (o) =>
+              o.arrangement.starts.startsWith(dt) &&
+              !['已取消', '已拒单', '已超时'].includes(o.state),
+          )
+          const shift = d.staff[0].shifts.find((x) => x.start.startsWith(dt))
+          cal.push({
+            id: dt,
+            n: j,
+            txt: jobs.length
+              ? jobs.length + ' 单'
+              : shift?.status || (d.staff[0].rest.some((t) => t.startsWith(dt)) ? '休息' : ''),
+            amount: jobs.reduce((n, o) => n + o.cents, 0),
+          })
+        }
+      }
       const active = orders.find((o) => o.id === this.data.active?.id) || null
       this.setData({
         ...d,
+        cal,
+        monthNet: items.reduce((n, o) => n + o.cents, 0),
+        monthOrders: items,
         orders,
         active,
         f,
@@ -204,6 +257,10 @@ Page({
     } catch (e) {
       if (silent !== true) err(e)
     }
+  },
+  dayOpen(e) {
+    const v = e.currentTarget.dataset.v
+    if (v) this.setData({ query: v, tab: '订单', active: null }, () => this.search())
   },
   search() {
     const q = this.data.query
@@ -277,6 +334,9 @@ Page({
           start: r.start,
           minutes: r.minutes,
           monthly: r.monthly || 0,
+          priority: r.priority,
+          minStars: r.minStars,
+          maxKm: r.maxKm,
           until: '',
         },
         note: q,
@@ -292,7 +352,7 @@ Page({
   choose(e) {
     const { k, source } = e.currentTarget.dataset
     let v = source ? this.data[source][+e.detail.value] : e.detail.value
-    if (['budget', 'years', 'count', 'monthly', 'minutes'].includes(k)) v = +v
+    if (['budget', 'years', 'count', 'monthly', 'minutes', 'minStars', 'maxKm'].includes(k)) v = +v
     if (k === 'period') this.setData({ 'f.start': '' })
     if (k === 'mode') this.setData({ 'f.monthly': 0, 'f.until': '' })
     if (k === 'pet') v = +v
@@ -451,6 +511,13 @@ Page({
     } finally {
       this.setData({ busy: false })
     }
+  },
+  rate() {
+    this.save('rate', {
+      id: this.data.active.id,
+      stars: +this.data.stars || 5,
+      comment: this.data.body,
+    })
   },
   async action(e) {
     const { op, id } = e.currentTarget.dataset,

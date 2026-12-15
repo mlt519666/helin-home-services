@@ -217,7 +217,7 @@ def understand(text, today, context=None):
         prior = {}
     numeric = r"([零一二两三四五六七八九十百千万\d]{1,6})"
     clean = re.sub(
-        numeric + r"(?=\s*(?:块|元|年经验|年以上|个?小时|点|次))",
+        numeric + r"(?=\s*(?:块|元|年经验|年以上|个?小时|点|次|公里|星|分以上))",
         lambda m: str(numeral(m[1])),
         q,
     )
@@ -333,6 +333,7 @@ def understand(text, today, context=None):
         r["start"] = prior["start"]
     if not r.get("service"):
         r["confidence"] = 0
+    preferences(r, clean, prior)
     r["missing"] = [
         v
         for k, v in [
@@ -350,3 +351,94 @@ def understand(text, today, context=None):
     )
     r["alternatives"] = [s for s, v in ranked if v > 0.16][:2]
     return r
+
+
+PREFERENCES = ("综合推荐", "距离优先", "经验优先", "口碑优先", "熟悉优先")
+
+
+def preferences(r, clean, prior):
+    pref = prior.get("priority", "综合推荐")
+    for pattern, label in [
+        ("就近|最近的|离我近|距离优先|近一点", "距离优先"),
+        ("经验丰富|资深|经验优先|老手", "经验优先"),
+        ("高分|口碑|好评|评分优先", "口碑优先"),
+        ("上次|熟悉|以前来过|老熟人", "熟悉优先"),
+        ("综合推荐|默认排序", "综合推荐"),
+    ]:
+        if re.search(pattern, clean):
+            pref = label
+    r["priority"] = pref if pref in PREFERENCES else "综合推荐"
+    dist = re.search(r"(\d{1,2}(?:\.\d+)?)\s*(?:公里|千米|km)", clean, re.I)
+    score = re.search(
+        r"(?:评分|口碑)?\s*([1-5](?:\.\d{1,2})?)\s*(?:星|分以上|分起)", clean
+    )
+    r["maxKm"] = float(dist[1]) if dist else prior.get("maxKm", 0)
+    r["minStars"] = float(score[1]) if score else prior.get("minStars", 0)
+    if re.search("不限距离|距离不限", clean):
+        r["maxKm"] = 0
+    if re.search("评分不限|不限评分", clean):
+        r["minStars"] = 0
+    if re.search("经验不限|不限经验", clean):
+        r["years"] = 0
+    if re.search("预算不限|不限预算", clean):
+        r["budget"] = 0
+    if re.search("半小时", clean) and not re.search("个半小时", clean):
+        r["minutes"] = 30
+    num = re.search("([一二两三四五六七八九十0-9]+)个半小时", clean)
+    if num:
+        r["minutes"] = numeral(num[1]) * 60 + 30
+    span = re.search(
+        r"(上午|早上|下午|晚上)?(\d{1,2})(?:点(半)?|:(\d\d))\s*(?:到|至|~|—)\s*(上午|早上|下午|晚上)?(\d{1,2})(?:点(半)?|:(\d\d))",
+        clean,
+    )
+    if span:
+
+        def minute(period, h, half, m):
+            h = int(h)
+            if period in ("下午", "晚上") and h < 12:
+                h += 12
+            mm = 30 if half else int(m or 0)
+            return h * 60 + mm if h < 24 and mm < 60 else -1
+
+        a = minute(*span.groups()[:4])
+        b = minute(span[5] or span[1], *span.groups()[5:])
+        if b < a:
+            b += 1440
+        if a >= 0 and 15 <= b - a <= 720:
+            r["minutes"] = b - a
+            r["start"] = f"{a // 60:02d}:{a % 60:02d}"
+            r["period"] = "上午" if a < 720 else "下午" if a < 1080 else "晚上"
+        else:
+            r["start"] = r["period"] = ""
+    return r
+
+
+def personalized(w, d, visits):
+    weights = {
+        "综合推荐": (40, 30, 25, 5),
+        "距离优先": (75, 10, 10, 5),
+        "经验优先": (10, 10, 75, 5),
+        "口碑优先": (10, 75, 10, 5),
+        "熟悉优先": (15, 15, 10, 60),
+    }
+    pref = d.get("priority", "综合推荐")
+    factors = [
+        max(0, 1 - w["km"] / 12),
+        w["rating"] / 5,
+        min(1, w["years"] / 10),
+        min(visits, 3) / 3,
+    ]
+    parts = {
+        name: round(x * y, 2)
+        for name, x, y in zip(
+            ("距离", "口碑", "经验", "历史服务"),
+            factors,
+            weights.get(pref, weights["综合推荐"]),
+        )
+    }
+    return dict(
+        score=round(sum(parts.values()), 2),
+        breakdown=parts,
+        visits=visits,
+        reason=" · ".join(f"{k} {v:g}" for k, v in parts.items()),
+    )

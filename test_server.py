@@ -1,7 +1,7 @@
 import unittest, tempfile, threading, base64, sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
-import domain, server
+import domain, server, demo_access, gateway
 from server import dispatch, Reject
 from pathlib import Path
 
@@ -30,7 +30,7 @@ class Tests(unittest.TestCase):
 
     def call(self, role, op, **d):
         if role not in self.tokens:
-            self.tokens[role] = dispatch("login", dict(role=role))["token"]
+            self.tokens[role] = demo_access.session_for(role)
         return dispatch(op, d, self.tokens[role])
 
     def book(self, **kw):
@@ -64,7 +64,7 @@ class Tests(unittest.TestCase):
     def test_race(self):
         self.call("admin", "enroll", kind="user", name="顾客二")
         ident = self.call("admin", "view")["accounts"][-1]["id"]
-        self.tokens[ident] = dispatch("login", dict(role=ident))["token"]
+        self.tokens[ident] = demo_access.session_for(ident)
         gate = threading.Barrier(2)
 
         def contend(role):
@@ -118,10 +118,23 @@ class Tests(unittest.TestCase):
             city="杭州",
             years=1,
         )["code"]
-        with patch.object(server, "identity", return_value="stub_openid"):
-            a = dispatch("login", dict(wxcode="test", secret=code))
+        with patch.object(gateway, "wx_identity", return_value="stub_openid"):
+            d = dict(
+                username="newstaff",
+                kind="worker",
+                password=domain.secrets.token_urlsafe(16),
+            )
+            dispatch("register", d | dict(secret=code))
+            a = dispatch("login", d)
             self.assertEqual(a["kind"], "worker")
-            self.assertEqual(a["role"], dispatch("login", dict(wxcode="test"))["role"])
+            dispatch("wxBind", {"wxcode": "test"}, a["token"])
+            with domain.session() as c:
+                self.assertEqual(
+                    c.execute(
+                        "SELECT wx FROM accounts WHERE id=?", (a["role"],)
+                    ).fetchone()[0],
+                    "stub_openid",
+                )
         with self.assertRaises(Reject):
             dispatch("login", dict(secret=code))
 
@@ -355,12 +368,22 @@ class Tests(unittest.TestCase):
                 server.setup()
             domain.DB += ".private"
             server.setup()
-            admin = dispatch("login", dict(secret=domain.os.environ["HELIN_ADMIN"]))[
-                "token"
-            ]
+            d = dict(
+                username="admin",
+                kind="admin",
+                password=domain.secrets.token_urlsafe(16),
+            )
+            dispatch("register", d | dict(secret=domain.os.environ["HELIN_ADMIN"]))
+            admin = dispatch("login", d)["token"]
             self.assertFalse(dispatch("view", {}, admin)["staff"])
             self.assertEqual(len(dispatch("view", {}, admin)["accounts"]), 1)
             code = dispatch(
                 "enroll", dict(kind="lead", team="测试机构", name="负责人"), admin
             )["code"]
-            self.assertEqual(dispatch("login", dict(secret=code))["kind"], "lead")
+            d = dict(
+                username="leader",
+                kind="lead",
+                password=domain.secrets.token_urlsafe(16),
+            )
+            dispatch("register", d | dict(secret=code))
+            self.assertEqual(dispatch("login", d)["kind"], "lead")
